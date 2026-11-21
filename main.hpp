@@ -6,7 +6,7 @@
 /*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/13 16:16:00 by hkonstan          #+#    #+#             */
-/*   Updated: 2026/11/17 15:29:42 by hariskon         ###   ########.fr       */
+/*   Updated: 2026/11/21 15:48:25 by hariskon         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -39,3 +39,6 @@ enum class State
     run,
     stop
 };
+
+int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> clients);
+int client_(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> clients);

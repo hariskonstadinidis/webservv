@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   main.hpp                                           :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
+/*   By: lpieck <lpieck@student.codam.nl>           +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/13 16:16:00 by hkonstan          #+#    #+#             */
-/*   Updated: 2026/11/21 15:48:25 by hariskon         ###   ########.fr       */
+/*   Updated: 2026/11/27 14:03:15 by lpieck           ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -40,5 +40,5 @@ enum class State
     stop
 };
 
-int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> clients);
-int client_(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> clients);
+int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients);
+int client_(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients);

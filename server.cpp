@@ -3,16 +3,16 @@
 /*                                                        :::      ::::::::   */
 /*   server.cpp                                         :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
+/*   By: lpieck <lpieck@student.codam.nl>           +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/21 15:15:07 by hariskon          #+#    #+#             */
-/*   Updated: 2026/11/21 15:28:37 by hariskon         ###   ########.fr       */
+/*   Updated: 2026/11/27 14:03:31 by lpieck           ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 #include "main.hpp"
 
-int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> clients)
+int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients)
 {
     
     // if (flags & (EPOLLERR | EPOLLHUP))

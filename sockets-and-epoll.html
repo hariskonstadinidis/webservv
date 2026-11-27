@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sockets and epoll, visually</title>
+<style>
+  :root {
+    --bg: #f7f7f4; --card: #ffffff; --ink: #1d1f23; --muted: #62666d; --line: #d9dadf;
+    --accent: #2f6fed; --accent-soft: #e3ecfd;
+    --green: #1f9d55; --green-soft: #dff4e7;
+    --orange: #d9780f; --orange-soft: #fdebd3;
+    --red: #cf3a3a; --red-soft: #fbe0e0;
+    --code-bg: #14161a; --code-ink: #e6e8ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121316; --card: #1b1d22; --ink: #e8e9ec; --muted: #9a9ea6; --line: #33363d;
+      --accent: #6b9bff; --accent-soft: #1f2a44;
+      --green: #4cc27f; --green-soft: #17301f;
+      --orange: #f0a04b; --orange-soft: #3a2a14;
+      --red: #ee6b6b; --red-soft: #3a1b1b;
+      --code-bg: #0c0d10; --code-ink: #e6e8ec;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 16px 80px; }
+  h1 { font-size: 2rem; margin: 0 0 4px; }
+  h2 { font-size: 1.35rem; margin: 48px 0 8px; }
+  p.lead { color: var(--muted); margin-top: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 14px 0; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
+  p code, li code, td code { background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); color: var(--code-ink); padding: 12px 14px; border-radius: 8px;
+    overflow-x: auto; margin: 10px 0 0; font-size: .85rem; line-height: 1.5; }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { fill: var(--ink); font-family: system-ui, sans-serif; }
+  svg .mut { fill: var(--muted); }
+  svg .box { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+  svg .acc { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+  svg .grn { fill: var(--green-soft); stroke: var(--green); stroke-width: 1.5; }
+  svg .org { fill: var(--orange-soft); stroke: var(--orange); stroke-width: 1.5; }
+  svg .arr { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+  svg .arr-acc { stroke: var(--accent); stroke-width: 2; fill: none; }
+
+  /* ---------- stepper ---------- */
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+  .dots { display: flex; gap: 6px; margin-left: auto; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); cursor: pointer; border: 0; padding: 0; }
+  .dot.on { background: var(--accent); }
+  .dot.done { background: var(--muted); }
+  .stepbox { border-left: 4px solid var(--accent); padding: 4px 14px; margin: 8px 0 14px; background: var(--accent-soft); border-radius: 0 8px 8px 0; }
+  .stepbox h3 { margin: 6px 0 2px; font-size: 1.05rem; }
+  .stepbox p { margin: 4px 0 8px; }
+
+  .stage { display: grid; grid-template-columns: 1fr 1.5fr 1.2fr; gap: 12px; }
+  @media (max-width: 760px) { .stage { grid-template-columns: 1fr; } }
+  .col { border: 1px dashed var(--line); border-radius: 10px; padding: 10px; min-height: 260px; }
+  .col > .title { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 8px; }
+  .item { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 6px 9px; margin-bottom: 8px; font-size: .88rem; transition: all .25s; }
+  .item.pop { animation: pop .5s; }
+  @keyframes pop { 0% { transform: scale(.9); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  .item .sub { color: var(--muted); font-size: .78rem; }
+  .tag { display: inline-block; font-size: .72rem; padding: 1px 7px; border-radius: 999px; margin-left: 4px; font-family: ui-monospace, monospace; }
+  .tag.in { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); }
+  .tag.out { background: var(--orange-soft); color: var(--orange); border: 1px solid var(--orange); }
+  .tag.ready { background: var(--green-soft); color: var(--green); border: 1px solid var(--green); }
+  .listen { border-color: var(--green); background: var(--green-soft); }
+  .hl { box-shadow: 0 0 0 2px var(--accent); }
+  .empty { color: var(--muted); font-size: .82rem; font-style: italic; }
+  .sect { font-size: .78rem; font-weight: 600; margin: 10px 0 5px; }
+  .buf { font-family: ui-monospace, monospace; font-size: .75rem; color: var(--muted); }
+  .sleep { color: var(--muted); font-style: italic; }
+
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  th, td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+  .bad { color: var(--red); } .good { color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sockets and epoll, visually</h1>
+  <p class="lead">A walkthrough of what <code>main.cpp</code>, <code>server.cpp</code> and <code>client.cpp</code> in this repo do at the OS level.</p>
+
+  <!-- ================= SOCKET ================= -->
+  <h2>1. What a socket is</h2>
+  <p>A socket is a <b>file descriptor (just an <code>int</code>)</b> that points at one end of a network conversation. The real state (buffers, TCP state, addresses) lives in the <b>kernel</b>. Your program holds only the number.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 900 330" role="img" aria-label="Diagram: your program holds fd numbers; the kernel holds the sockets and their buffers; the network connects to browsers.">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker>
+        <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--accent)"/></marker>
+      </defs>
+      <!-- user space -->
+      <rect class="box" x="10" y="10" width="210" height="310" rx="12"/>
+      <text x="115" y="34" text-anchor="middle" font-weight="700">Your program</text>
+      <text class="mut" x="115" y="52" text-anchor="middle" font-size="12">only holds numbers</text>
+      <rect class="grn" x="35" y="75" width="160" height="40" rx="8"/><text x="115" y="100" text-anchor="middle" class="mono" font-size="14">server_fd = 3</text>
+      <rect class="acc" x="35" y="135" width="160" height="40" rx="8"/><text x="115" y="160" text-anchor="middle" class="mono" font-size="14">client_fd = 4</text>
+      <rect class="acc" x="35" y="195" width="160" height="40" rx="8"/><text x="115" y="220" text-anchor="middle" class="mono" font-size="14">client_fd = 5</text>
+      <text class="mut" x="115" y="270" text-anchor="middle" font-size="12">recv(4) / send(4) / close(4)</text>
+
+      <!-- kernel -->
+      <rect class="box" x="290" y="10" width="330" height="310" rx="12"/>
+      <text x="455" y="34" text-anchor="middle" font-weight="700">Kernel</text>
+      <text class="mut" x="455" y="52" text-anchor="middle" font-size="12">the actual sockets</text>
+
+      <rect class="grn" x="310" y="70" width="290" height="55" rx="8"/>
+      <text x="320" y="90" font-size="13" font-weight="600">listening socket :8080</text>
+      <text class="mut" x="320" y="110" font-size="12">queue of finished handshakes → waiting for accept()</text>
+
+      <rect class="acc" x="310" y="140" width="290" height="70" rx="8"/>
+      <text x="320" y="160" font-size="13" font-weight="600">connected socket (browser A)</text>
+      <rect class="box" x="320" y="170" width="125" height="28" rx="5"/><text x="382" y="189" text-anchor="middle" font-size="12">receive buffer</text>
+      <rect class="box" x="455" y="170" width="135" height="28" rx="5"/><text x="522" y="189" text-anchor="middle" font-size="12">send buffer</text>
+
+      <rect class="acc" x="310" y="225" width="290" height="70" rx="8"/>
+      <text x="320" y="245" font-size="13" font-weight="600">connected socket (browser B)</text>
+      <rect class="box" x="320" y="255" width="125" height="28" rx="5"/><text x="382" y="274" text-anchor="middle" font-size="12">receive buffer</text>
+      <rect class="box" x="455" y="255" width="135" height="28" rx="5"/><text x="522" y="274" text-anchor="middle" font-size="12">send buffer</text>
+
+      <!-- network -->
+      <rect class="org" x="700" y="95" width="190" height="55" rx="10"/><text x="795" y="128" text-anchor="middle" font-weight="600">Browser A</text>
+      <rect class="org" x="700" y="180" width="190" height="55" rx="10"/><text x="795" y="213" text-anchor="middle" font-weight="600">Browser B</text>
+
+      <line class="arr" x1="195" y1="95" x2="310" y2="97" marker-end="url(#ah)"/>
+      <line class="arr" x1="195" y1="155" x2="310" y2="170" marker-end="url(#ah)"/>
+      <line class="arr" x1="195" y1="215" x2="310" y2="250" marker-end="url(#ah)"/>
+      <line class="arr-acc" x1="600" y1="175" x2="700" y2="130" marker-start="url(#ahb)" marker-end="url(#ahb)"/>
+      <line class="arr-acc" x1="600" y1="255" x2="700" y2="215" marker-start="url(#ahb)" marker-end="url(#ahb)"/>
+      <text class="mut" x="650" y="305" text-anchor="middle" font-size="12">TCP over the network</text>
+    </svg>
+  </div>
+
+  <div class="two">
+    <div class="card">
+      <b>The listening socket</b> <span class="tag ready">server_fd</span>
+      <pre>socket()   // get an endpoint
+bind()     // attach to 127.0.0.1:8080
+listen()   // kernel now accepts handshakes
+           // and queues them</pre>
+      <p>Never used for data. Its only job is to hand you new sockets.</p>
+    </div>
+    <div class="card">
+      <b>A connected socket</b> <span class="tag in">client_fd</span>
+      <pre>fd = accept(server_fd, ...);  // takes ONE
+                              // finished connection
+recv(fd, ...);  // kernel buffer → you
+send(fd, ...);  // you → kernel buffer
+close(fd);      // end it, free the fd</pre>
+      <p>One per client, each with its own two buffers. If you never <code>close</code> it, it leaks.</p>
+    </div>
+  </div>
+  <div class="card"><b>TCP is a byte stream, not messages.</b> One <code>recv</code> can return half a request or two requests glued together. That is what your <code>requestBuffer</code> is for: keep appending until you have a full HTTP request.</div>
+
+  <!-- ================= PROBLEM ================= -->
+  <h2>2. The problem: blocking</h2>
+  <div class="two">
+    <div class="card">
+      <b class="bad">Without epoll (blocking)</b>
+      <svg viewBox="0 0 400 150" role="img" aria-label="Blocking server stuck on client A while B waits">
+        <rect class="box" x="10" y="15" width="380" height="36" rx="6"/>
+        <rect class="org" x="10" y="15" width="260" height="36" rx="6"/>
+        <text x="140" y="38" text-anchor="middle" font-size="13">recv(A) … waiting for A to send</text>
+        <text x="330" y="38" text-anchor="middle" font-size="13" class="mut">never reached</text>
+        <text class="mut" x="10" y="75" font-size="13">Browser B already sent its request, but</text>
+        <text class="mut" x="10" y="95" font-size="13">the whole server is frozen on A.</text>
+        <text x="10" y="125" font-size="13">Fix #1: one thread per client (heavy)</text>
+        <text x="10" y="143" font-size="13" font-weight="600">Fix #2: ask the kernel who is ready → epoll</text>
+      </svg>
+    </div>
+    <div class="card">
+      <b class="good">With epoll</b>
+      <svg viewBox="0 0 400 150" role="img" aria-label="epoll server only touches ready sockets">
+        <rect class="box" x="10" y="15" width="380" height="36" rx="6"/>
+        <rect class="acc" x="10" y="15" width="90" height="36" rx="6"/><text x="55" y="38" text-anchor="middle" font-size="12">wait</text>
+        <rect class="grn" x="100" y="15" width="70" height="36" rx="6"/><text x="135" y="38" text-anchor="middle" font-size="12">B</text>
+        <rect class="acc" x="170" y="15" width="60" height="36" rx="6"/><text x="200" y="38" text-anchor="middle" font-size="12">wait</text>
+        <rect class="grn" x="230" y="15" width="70" height="36" rx="6"/><text x="265" y="38" text-anchor="middle" font-size="12">A</text>
+        <rect class="grn" x="300" y="15" width="90" height="36" rx="6"/><text x="345" y="38" text-anchor="middle" font-size="12">listen</text>
+        <text class="mut" x="10" y="75" font-size="13">One thread sleeps until <b>something</b> is ready,</text>
+        <text class="mut" x="10" y="95" font-size="13">then handles only those fds. Nobody is stuck.</text>
+        <text x="10" y="125" font-size="13">"Ready" = this call would not block.</text>
+      </svg>
+    </div>
+  </div>
+
+  <!-- ================= EPOLL ================= -->
+  <h2>3. What epoll is</h2>
+  <p>epoll is a <b>watch list that lives in the kernel</b>. You edit it, then sleep on it.</p>
+  <table>
+    <tr><th>Call</th><th>What it does</th><th>In your code</th></tr>
+    <tr><td><code>epoll_create1(0)</code></td><td>Creates the watch list; returns an fd for it.</td><td><code>main.cpp</code>: <code>poll_fd</code></td></tr>
+    <tr><td><code>epoll_ctl(ADD / MOD / DEL, fd, event)</code></td><td>Adds, changes or removes one fd and the events you care about.</td><td>ADD in <code>main</code> and <code>server</code>, MOD and DEL in <code>client_</code></td></tr>
+    <tr><td><code>epoll_wait(poll_fd, events, 10, timeout)</code></td><td>Sleeps until ≥1 watched fd is ready, then fills <code>events[]</code> with only the ready ones.</td><td>the <code>while(true)</code> loop</td></tr>
+  </table>
+  <table style="margin-top:14px">
+    <tr><th>Event</th><th>On the listening socket</th><th>On a client socket</th></tr>
+    <tr><td><span class="tag in">EPOLLIN</span></td><td>a connection is waiting → <code>accept</code> won't block</td><td>data in receive buffer (or EOF) → <code>recv</code> won't block</td></tr>
+    <tr><td><span class="tag out">EPOLLOUT</span></td><td>n/a</td><td>room in send buffer → <code>send</code> won't block</td></tr>
+    <tr><td><code>EPOLLERR</code> / <code>EPOLLHUP</code></td><td colspan="2">error / hang-up on that fd</td></tr>
+  </table>
+
+  <!-- ================= STEPPER ================= -->
+  <h2>4. Watch it happen</h2>
+  <p>Step through two browsers hitting your server. The middle column is the kernel, the right column is your program.</p>
+
+  <div class="card">
+    <div class="controls">
+      <button id="prev">← Back</button>
+      <button id="next" class="primary">Next →</button>
+      <button id="reset">Restart</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="stepbox">
+      <h3 id="stTitle"></h3>
+      <p id="stText"></p>
+      <pre id="stCode"></pre>
+    </div>
+    <div class="stage">
+      <div class="col"><div class="title">Network</div><div id="cNet"></div></div>
+      <div class="col"><div class="title">Kernel</div><div id="cKernel"></div></div>
+      <div class="col"><div class="title">Your program</div><div id="cProg"></div></div>
+    </div>
+  </div>
+
+  <!-- ================= WHY IT MATTERS ================= -->
+  <h2>5. Things to notice in your code</h2>
+  <div class="card">
+    <table>
+      <tr><th>Concept</th><th>What it means for this repo</th></tr>
+      <tr><td><b>The timeout</b></td><td><code>epoll_wait(..., 1)</code> wakes up every 1&nbsp;ms even when idle (busy loop). <code>-1</code> means sleep until something happens.</td></tr>
+      <tr><td><b>Why EPOLLOUT isn't always on</b></td><td>An empty send buffer is almost always "writable", so <code>epoll_wait</code> would return instantly forever. Ask for it only when you have data to send. That's why <code>client_</code> does <code>MOD</code> → <code>EPOLLOUT</code> after the request arrives.</td></tr>
+      <tr><td><b>Level-triggered (default)</b></td><td>If data is still unread, the next <code>epoll_wait</code> reports the fd again. Forgiving: you can read a bit at a time. Edge-triggered (<code>EPOLLET</code>) only reports <i>changes</i> and requires draining fully.</td></tr>
+      <tr><td><b>Non-blocking sockets</b></td><td>"Ready" only promises the call <i>wouldn't have blocked just now</i>. Setting <code>O_NONBLOCK</code> (<code>fcntl</code>) makes that guarantee solid. It also means <code>send</code> may write only part of the data, which is what <code>bytesSent</code> is for.</td></tr>
+      <tr><td><b>Cleanup order</b></td><td>On a client you finish with: <code>EPOLL_CTL_DEL</code> → <code>close(fd)</code> → erase from your map. Closing alone also removes it from epoll, but DEL first is the explicit, safe order.</td></tr>
+    </table>
+  </div>
+</main>
+
+<script>
+// Each step is a full snapshot of the world.
+// sockets: {fd, kind:'listen'|'conn', who, watch:'IN'|'OUT', rx, tx}
+// ready: list of "fd:EVENT" strings returned by epoll_wait
+const steps = [
+  { title: "Setup",
+    text: "The program creates the listening socket, creates the epoll watch list, and registers the listening socket for EPOLLIN. Then it enters the loop and sleeps in epoll_wait.",
+    code: `server_fd = socket(); bind(:8080); listen();
+poll_fd   = epoll_create1(0);
+epoll_ctl(poll_fd, ADD, server_fd, EPOLLIN);
+epoll_wait(poll_fd, ...);   // sleeping`,
+    browsers: {A:"idle", B:"idle"}, queue: [], ready: [], sleeping: true,
+    sockets: [{fd:3, kind:'listen', watch:'IN'}], hl: 3 },
+
+  { title: "Browser A connects",
+    text: "The kernel finishes the TCP handshake by itself, without involving your program, and puts the connection in the listening socket's queue. That makes fd 3 \"readable\", so epoll_wait wakes up.",
+    code: `epoll_wait(...)  // returns 1
+events[0] = { fd: 3, EPOLLIN }`,
+    browsers: {A:"connecting…", B:"idle"}, queue: ["A"], ready: ["3:IN"], sleeping: false,
+    sockets: [{fd:3, kind:'listen', watch:'IN'}], hl: 3 },
+
+  { title: "accept() creates a new socket",
+    text: "fd == server_fd, so it calls server(). accept() takes A off the queue and returns a brand-new fd (4) just for A. That new fd is added to the watch list for EPOLLIN.",
+    code: `client_fd = accept(3, ...);          // → 4
+epoll_ctl(poll_fd, ADD, 4, EPOLLIN);
+epoll_wait(...);                    // sleep again`,
+    browsers: {A:"connected", B:"idle"}, queue: [], ready: [], sleeping: true,
+    sockets: [{fd:3, kind:'listen', watch:'IN'}, {fd:4, kind:'conn', who:'A', watch:'IN', rx:"", tx:"", fresh:true}], hl: 4 },
+
+  { title: "Browser B connects",
+    text: "Same thing again. A is still connected but hasn't sent anything. In a blocking server you might be stuck waiting on A. Here, you are free to serve B.",
+    code: `epoll_wait(...)  // returns 1
+events[0] = { fd: 3, EPOLLIN }`,
+    browsers: {A:"connected (silent)", B:"connecting…"}, queue: ["B"], ready: ["3:IN"], sleeping: false,
+    sockets: [{fd:3, kind:'listen', watch:'IN'}, {fd:4, kind:'conn', who:'A', watch:'IN', rx:"", tx:""}], hl: 3 },
+
+  { title: "accept() again → fd 5",
+    text: "B gets its own fd and its own pair of buffers. The watch list now has three entries. Still no data from anyone.",
+    code: `client_fd = accept(3, ...);          // → 5
+epoll_ctl(poll_fd, ADD, 5, EPOLLIN);`,
+    browsers: {A:"connected (silent)", B:"connected"}, queue: [], ready: [], sleeping: true,
+    sockets: [{fd:3, kind:'listen', watch:'IN'}, {fd:4, kind:'conn', who:'A', watch:'IN', rx:"", tx:""}, {fd:5, kind:'conn', who:'B', watch:'IN', rx:"", tx:"", fresh:true}], hl: 5 },
+
+  { title: "Browser A sends its request",
+    text: "Bytes arrive in fd 4's receive buffer, so fd 4 is readable. Only fd 4 comes back from epoll_wait. fd 5 is not touched because nothing happened on it.",
+    code: `epoll_wait(...)  // returns 1
+events[0] = { fd: 4, EPOLLIN }`,
+    browsers: {A:"sends GET /", B:"connected"}, queue: [], ready: ["4:IN"], sleeping: false,
+    sockets: [{fd:3, kind:'listen', watch:'IN'}, {fd:4, kind:'conn', who:'A', watch:'IN', rx:"GET / HTTP/1.1\\r\\nHost: …", tx:""}, {fd:5, kind:'conn', who:'B', watch:'IN', rx:"", tx:""}], hl: 4 },
+
+  { title: "recv(), then switch fd 4 to EPOLLOUT",
+    text: "client_() calls recv(), which empties the receive buffer. It then changes fd 4's entry from EPOLLIN to EPOLLOUT, saying \"wake me when I can write\". The send buffer is empty, so fd 4 is immediately writable.",
+    code: `recv(4, buffer, 4096, 0);
+epoll_ctl(poll_fd, MOD, 4, EPOLLOUT);
+epoll_wait(...)  // returns at once
+events[0] = { fd: 4, EPOLLOUT }`,
+    browsers: {A:"waiting for reply", B:"connected"}, queue: [], ready: ["4:OUT"], sleeping: false,
+    sockets: [{fd:3, kind:'listen', watch:'IN'}, {fd:4, kind:'conn', who:'A', watch:'OUT', rx:"", tx:""}, {fd:5, kind:'conn', who:'B', watch:'IN', rx:"", tx:""}], hl: 4 },
+
+  { title: "send() the response, DEL, close()",
+    text: "The program builds the HTTP response and send()s it: the bytes are copied into fd 4's send buffer and the kernel transmits them. Then it removes fd 4 from the watch list and closes it. The fd number is freed.",
+    code: `send(4, response.data(), response.size(), 0);
+epoll_ctl(poll_fd, DEL, 4, nullptr);
+close(4);
+clients.erase(4);`,
+    browsers: {A:"got the page ✔", B:"connected"}, queue: [], ready: [], sleeping: true,
+    sockets: [{fd:3, kind:'listen', watch:'IN'}, {fd:5, kind:'conn', who:'B', watch:'IN', rx:"", tx:""}], hl: 3, closed: 4 },
+
+  { title: "Back to sleeping",
+    text: "B is connected but hasn't sent anything, so epoll_wait just sleeps. If B disconnects now, recv() would return 0 (EOF) and EPOLLIN would fire. Your current code ignores that case, so the fd leaks. That is the leak from the last commit.",
+    code: `epoll_wait(poll_fd, events, 10, 1);  // idle
+// B hangs up → EPOLLIN, recv() == 0
+// current code: no close(5)  ← leak`,
+    browsers: {A:"done", B:"connected (silent)"}, queue: [], ready: [], sleeping: true,
+    sockets: [{fd:3, kind:'listen', watch:'IN'}, {fd:5, kind:'conn', who:'B', watch:'IN', rx:"", tx:""}], hl: 5 },
+];
+
+let i = 0, prevFds = new Set();
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+function render() {
+  const s = steps[i];
+  $('stTitle').textContent = `${i + 1}/${steps.length} · ${s.title}`;
+  $('stText').textContent = s.text;
+  $('stCode').textContent = s.code;
+
+  // network column
+  let net = "";
+  for (const k of ["A", "B"]) {
+    const queued = s.queue.includes(k);
+    net += `<div class="item"><b>Browser ${k}</b><div class="sub">${esc(s.browsers[k])}</div>${queued ? '<span class="tag out">in listen queue</span>' : ''}</div>`;
+  }
+  $('cNet').innerHTML = net;
+
+  // kernel column
+  let k = `<div class="sect">Listen queue (finished handshakes)</div>`;
+  k += s.queue.length ? s.queue.map(q => `<div class="item pop">connection from ${q}</div>`).join("") : `<div class="empty">empty</div>`;
+  k += `<div class="sect">Sockets</div>`;
+  for (const sk of s.sockets) {
+    const cls = ["item", sk.kind === 'listen' ? "listen" : "", sk.fresh || !prevFds.has(sk.fd) ? "pop" : ""].join(" ");
+    k += sk.kind === 'listen'
+      ? `<div class="${cls}"><b>fd ${sk.fd}</b> listening socket</div>`
+      : `<div class="${cls}"><b>fd ${sk.fd}</b> → browser ${sk.who}<div class="buf">rx: ${sk.rx ? esc(sk.rx) : "·"}</div><div class="buf">tx: ${sk.tx ? esc(sk.tx) : "·"}</div></div>`;
+  }
+  if (s.closed) k += `<div class="empty">fd ${s.closed} closed and freed</div>`;
+  k += `<div class="sect">epoll watch list</div>`;
+  k += s.sockets.map(sk => `<div class="item"><span class="mono">fd ${sk.fd}</span><span class="tag ${sk.watch === 'IN' ? 'in' : 'out'}">EPOLL${sk.watch}</span></div>`).join("");
+  $('cKernel').innerHTML = k;
+
+  // program column
+  let p = `<div class="sect">epoll_wait()</div>`;
+  if (s.ready.length) {
+    p += `<div class="item hl">returned ${s.ready.length} event${s.ready.length > 1 ? 's' : ''}:<br>` +
+      s.ready.map(r => { const [fd, ev] = r.split(":"); return `<span class="tag ready">fd ${fd} EPOLL${ev}</span>`; }).join(" ") + `</div>`;
+  } else {
+    p += `<div class="item sleep">💤 sleeping, nothing ready</div>`;
+  }
+  p += `<div class="sect">Your fd table</div>`;
+  p += s.sockets.map(sk => `<div class="item ${sk.fd === s.hl ? 'hl' : ''}"><span class="mono">${sk.fd}</span> ${sk.kind === 'listen' ? 'server_fd' : 'client ' + sk.who}</div>`).join("");
+  $('cProg').innerHTML = p;
+
+  prevFds = new Set(s.sockets.map(x => x.fd));
+  $('prev').disabled = i === 0;
+  $('next').disabled = i === steps.length - 1;
+  [...$('dots').children].forEach((d, n) => d.className = "dot " + (n === i ? "on" : n < i ? "done" : ""));
+}
+
+steps.forEach((_, n) => {
+  const d = document.createElement('button');
+  d.className = 'dot'; d.title = `Step ${n + 1}`; d.setAttribute('aria-label', `Step ${n + 1}`);
+  d.onclick = () => { i = n; prevFds = new Set(steps[Math.max(0, n - 1)].sockets.map(x => x.fd)); render(); };
+  $('dots').appendChild(d);
+});
+$('next').onclick = () => { if (i < steps.length - 1) { i++; render(); } };
+$('prev').onclick = () => { if (i > 0) { prevFds = new Set(steps[i - 1].sockets.map(x => x.fd)); i--; render(); prevFds = new Set(steps[i].sockets.map(x => x.fd)); } };
+$('reset').onclick = () => { i = 0; prevFds = new Set(); render(); };
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') $('next').click();
+  if (e.key === 'ArrowLeft') $('prev').click();
+});
+render();
+</script>
+</body>
+</html>

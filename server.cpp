@@ -6,7 +6,7 @@
 /*   By: lpieck <lpieck@student.codam.nl>           +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/21 15:15:07 by hariskon          #+#    #+#             */
-/*   Updated: 2026/11/27 14:03:31 by lpieck           ###   ########.fr       */
+/*   Updated: 2026/11/27 18:53:29 by lpieck           ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -26,18 +26,19 @@ int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> 
         int client_fd = accept(fd, nullptr, nullptr);
         if (client_fd == -1)
         {
-            std::perror("accept failed");
+            std::cerr << "accept failed: " << strerror(errno) << "\n";
             return 0;
         }
         std::cout << "client connected\n";
         
         epoll_event client_event{};
-        client_event.events = POLLIN;
+        client_event.events = EPOLLIN;
         client_event.data.fd = client_fd;
         
         if (epoll_ctl(poll_fd, EPOLL_CTL_ADD, client_fd, &client_event))
         {
-            std::perror("epoll_ctl failed");
+            std::cerr << "epoll_ctl failed: " << strerror(errno) << "\n";
+            close(client_fd);   // otherwise this fd leaks
             return 0;
         }
 

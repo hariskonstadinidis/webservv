@@ -2,7 +2,7 @@ CXX = c++
 CXXFLAGS = -Wall -Wextra -Werror
 
 NAME = webserv
-SRCS = main.cpp server.cpp client.cpp
+SRCS = main.cpp server.cpp client.cpp request.cpp response.cpp
 
 all: $(NAME)
 

@@ -17,7 +17,7 @@ The code currently sticks to this list: SIGINT uses `signal` (not `sigaction`), 
 ## Build and run
 
 ```
-make          # c++ -Wall -Wextra -Werror main.cpp server.cpp client.cpp request.cpp response.cpp -o webserv
+make          # c++ -Wall -Wextra -Werror main.cpp server.cpp client.cpp request.cpp response.cpp timeout.cpp -o webserv
 make re       # clean + rebuild
 make clean    # removes the binary
 ./webserv     # listens on 127.0.0.1:8080, Ctrl-C (SIGINT) shuts down cleanly
@@ -38,10 +38,12 @@ Single epoll event loop in `main.cpp`; all state lives in `std::unordered_map<in
 - `client.cpp` (`client_()`): the per-connection state machine, driven by epoll flags:
   1. `EPOLLERR|EPOLLHUP` → drop client.
   2. `EPOLLIN` → `readRequest()` (appends to `Client::requestBuffer`); `incomplete` keeps waiting, anything other than `complete` drops the client, `complete` builds `responseBuffer` and switches the fd to `EPOLLOUT` via `epoll_ctl(MOD)`.
-  3. `EPOLLOUT` → `sendResponse()` sends from `responseBuffer` at offset `bytesSent`; `finished`/`failed` drops the client (always `Connection: close`, no keep-alive).
-  `drop_client()` is the single cleanup path: `EPOLL_CTL_DEL`, `close`, erase from the map.
+  3. `EPOLLOUT` → `sendResponse()` sends from `responseBuffer` at offset `bytesSent`; `failed` drops the client, and `finished` drops it too (always `Connection: close`, no keep-alive) unless `drainAfterSend` is set.
+  4. Draining: an error response sent before the whole request was read (currently 431 from `too_large`) sets `drainAfterSend`. After sending, the client switches back to `EPOLLIN` with `draining = true`, and `drainInput()` discards input until the client closes, `recv` fails or 64 KB is drained. This avoids closing with unread data, which makes the kernel send an RST that can destroy the response (`shutdown` is not on the allowed list).
+  `drop_client()` is the single cleanup path: `EPOLL_CTL_DEL`, `close`, erase from the map. Each event refreshes `Client::lastActivity` via `touch()`, except while draining.
+- `timeout.cpp`: `dropTimedOutClients()` runs after every loop iteration (at least once a second) and drops clients idle longer than 10s, or draining longer than 2s since the drain started. Uses `std::chrono::steady_clock` (the allowed list has no time functions).
 - `request.cpp`: `readRequest()` does one `recv` of up to 4096 bytes per readiness event, appends to the buffer, and reports via `ReadResult` whether `\r\n\r\n` has been seen (header cap `MAX_HEADER_SIZE` = 8192). Only headers are detected; no parsing and no body handling yet.
-- `response.cpp`: `buildHtmlResponse(path)` reads a file and wraps it in a `200 OK` response; `sendResponse()` does one partial-send-aware `send` per `EPOLLOUT` event, reporting `SendResult`.
+- `response.cpp`: `buildHtmlResponse(path)` reads a file and wraps it in a `200 OK` response; `buildErrorResponse(code)` serves `errors/<code>.html` or a generated fallback page; `sendResponse()` does one partial-send-aware `send` per `EPOLLOUT` event, reporting `SendResult`.
 - `main.hpp`: shared header: `Client` struct, the `State`/`SendResult`/`ReadResult` enums, and all cross-file prototypes. Add new shared types and declarations here.
 
 Handlers communicate outcomes through enums (`ReadResult`, `SendResult`) rather than exceptions; `client_()` interprets them and decides when to drop the connection.

@@ -28,12 +28,17 @@
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
+#include <chrono>
 
 struct Client
 {
     std::string requestBuffer;
     std::string responseBuffer;
-    size_t      bytesSent = 0;    
+    size_t      bytesSent = 0;
+    std::chrono::steady_clock::time_point lastActivity = std::chrono::steady_clock::now();
+    bool        drainAfterSend = false; // response was sent before the full request was read
+    bool        draining = false;       // response sent, now discarding input until the client closes
+    size_t      bytesDrained = 0;
 };
 
 enum class State
@@ -60,8 +65,14 @@ enum class ReadResult
 
 int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients);
 int client_(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients);
+void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients);
 
 ReadResult  readRequest(int fd, Client &client);
+bool        drainInput(int fd, Client &client);
+
+void touch(Client &client);
+void dropTimedOutClients(int poll_fd, std::unordered_map<int, Client> &clients);
 
 std::string buildHtmlResponse(const std::string &path);
+std::string buildErrorResponse(int code);
 SendResult  sendResponse(int fd, Client &client);

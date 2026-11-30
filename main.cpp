@@ -116,6 +116,8 @@ int main()
             else
                 client_(flags, fd, poll_fd, clients);
         }
+
+        dropTimedOutClients(poll_fd, clients);
     }
 
     std::cout << "shutting down\n";

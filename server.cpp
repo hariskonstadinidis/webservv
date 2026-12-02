@@ -43,6 +43,7 @@ int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> 
         }
 
         Client new_client;
+        new_client.listenFd = fd;
         clients.emplace(client_fd, new_client);
     }
     return 1;

@@ -29,6 +29,8 @@
 #include <sstream>
 #include <unordered_map>
 #include <chrono>
+#include "config.hpp"
+#include "listeners.hpp"
 
 struct Client
 {
@@ -39,6 +41,7 @@ struct Client
     bool        drainAfterSend = false; // response was sent before the full request was read
     bool        draining = false;       // response sent, now discarding input until the client closes
     size_t      bytesDrained = 0;
+    int         listenFd = -1;          // listening socket it came in on (picks the server later)
 };
 
 enum class State

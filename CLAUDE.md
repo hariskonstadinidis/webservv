@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-`webserv`: an HTTP server in C++ (42-school style project; file headers are 42 headers). Currently a single-threaded, non-blocking-style epoll server on `127.0.0.1:8080` that answers every request with a hardcoded file (`sockets-and-epoll.html`). Request parsing, routing, config files and error pages are not implemented yet (see the `TODO`/comments in `client.cpp`).
+`webserv`: an HTTP server in C++ (42-school style project; file headers are 42 headers). Currently a single-threaded, non-blocking-style epoll server that reads an nginx-like config file, listens on every `listen` address in it, and answers every request with a hardcoded file (`sockets-and-epoll.html`). The config's per-location rules (methods, root, index, autoindex, redirect, upload, error pages, body size, CGI) are parsed and validated but not applied yet: request parsing and routing are still to do (see the comments in `client.cpp`). CGI will be added later; only the `cgi` directive exists so far.
 
 ## Allowed external functions (hard constraint)
 
@@ -17,24 +17,29 @@ The code currently sticks to this list: SIGINT uses `signal` (not `sigaction`), 
 ## Build and run
 
 ```
-make          # c++ -Wall -Wextra -Werror main.cpp server.cpp client.cpp request.cpp response.cpp timeout.cpp -o webserv
+make          # c++ -Wall -Wextra -Werror main.cpp server.cpp client.cpp request.cpp response.cpp timeout.cpp config_utils.cpp config_directives.cpp config_parser.cpp listeners.cpp -o webserv
 make re       # clean + rebuild
 make clean    # removes the binary
-./webserv     # listens on 127.0.0.1:8080, Ctrl-C (SIGINT) shuts down cleanly
+./webserv [config]   # default config/default.conf (127.0.0.1:8080 and :8081); Ctrl-C (SIGINT) shuts down cleanly
 curl -i http://127.0.0.1:8080/
 ```
 
 - No `-std` flag is set; the code relies on the compiler default (uses `enum class`, `nullptr`, `std::unordered_map`).
 - The Makefile target has no source dependencies, so `make` does not rebuild after edits when `webserv` already exists; use `make re`.
-- There is no test suite or linter. Verify by building and hitting the server with `curl`/`nc`.
+- There is no test suite or linter. Verify by building and hitting the server with `curl`/`nc`; test config errors by feeding small broken config files (each must print `config:<line>: ...` and exit 1).
 - `index.html` is currently unused; the served file is hardcoded in `client.cpp`.
 
 ## Architecture
 
 Single epoll event loop in `main.cpp`; all state lives in `std::unordered_map<int, Client> clients` keyed by fd, passed by reference into the handlers.
 
-- `main.cpp`: creates/binds/listens the socket (port and loopback address hardcoded), registers it with epoll, installs the SIGINT handler via `signal` (it sets `g_stop`; `epoll_wait` is never restarted after a signal, so it returns `EINTR` and the loop re-checks `g_stop`; 1s timeout as a backstop), then dispatches each event: listening fd → `server()`, any other fd → `client_()`. A handler failure never stops the loop; `EINTR` from `epoll_wait` is ignored and any other `epoll_wait` error exits after cleanup. On exit it closes all client fds.
-- `server.cpp` (`server()`): `accept`s a connection, registers it with `EPOLLIN`, inserts a `Client`.
+- Config code is split over `config.hpp` and three `config_*.cpp` files; the sockets live separately in `listeners.hpp`/`listeners.cpp`. `config.hpp` holds the public types (`Location`, `ServerConfig`, `parseConfig`) and, in `namespace cfg`, the parser internals (`Token`, `UNLIMITED`, helper prototypes, the `Parser` class). `Listener::servers` points into the `ServerConfig` vector, which must outlive it.
+  - `config_utils.cpp`: `tokenize()`, `fail()` (prints `config:<line>: <msg>`, no exceptions), value parsers (`parseNumber`, `parseSize`, `parseHost`, `parseListen`), argument checks (`once`, `argCount`, `parseBodySize[Once]`) and the `Parser` token cursor (`expect`, `readArgs`).
+  - `config_directives.cpp`: one function per directive (`parseMethods`, `parseReturn`, `parseCgi`, ...) that validates its arguments and stores the result; `parseErrorPage` is shared by server and location.
+  - `config_parser.cpp`: `Parser` (`parse`, `parseServer`, `parseLocation`, dispatch by directive name, inheritance/sorting in `finishServer`, `checkConflicts`) and `parseConfig()`. Locations come out sorted longest path first, already inheriting the server's `error_page`/`client_max_body_size`.
+  - `listeners.hpp`/`listeners.cpp` (not config parsing): the `Listener` struct and `openListeners()` groups servers by unique host:port into `Listener`s (servers sharing a port share one socket, first one is the default) and creates each socket via `getaddrinfo` (`inet_pton`/`inet_addr` are not allowed) + `SO_REUSEADDR`; plus `findListener()`/`closeListeners()`.
+- `main.cpp`: `main(argc, argv)` parses the config (`argv[1]` or `config/default.conf`), opens the listeners, registers them with epoll, installs the SIGINT handler via `signal` (it sets `g_stop`; `epoll_wait` is never restarted after a signal, so it returns `EINTR` and the loop re-checks `g_stop`; 1s timeout as a backstop), then dispatches each event: listener fd (`findListener`) → `server()`, any other fd → `client_()`. A handler failure never stops the loop; `EINTR` from `epoll_wait` is ignored and any other `epoll_wait` error exits after cleanup. On exit it closes all client and listener fds.
+- `server.cpp` (`server()`): `accept`s a connection, registers it with `EPOLLIN`, inserts a `Client` with `listenFd` set (so routing can later pick the server by `Host` among that listener's servers).
 - `client.cpp` (`client_()`): the per-connection state machine, driven by epoll flags:
   1. `EPOLLERR|EPOLLHUP` → drop client.
   2. `EPOLLIN` → `readRequest()` (appends to `Client::requestBuffer`); `incomplete` keeps waiting, anything other than `complete` drops the client, `complete` builds `responseBuffer` and switches the fd to `EPOLLOUT` via `epoll_ctl(MOD)`.

@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   client.cpp                                         :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: lpieck <lpieck@student.codam.nl>           +#+  +:+       +#+        */
+/*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/21 15:15:10 by hariskon          #+#    #+#             */
-/*   Updated: 2026/11/30 17:16:40 by lpieck           ###   ########.fr       */
+/*   Updated: 2026/12/01 15:43:23 by hariskon         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -58,6 +58,12 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
             return 1;
         }
 
+        // PARSER (call 1): after readRequest() has appended the new bytes, run the
+        // parser on client.requestBuffer. It needs no fd/epoll, only strings + its own
+        // state (stage, byte offset). It returns INCOMPLETE / ERROR(code) / DONE,
+        // and this function reacts to that result (keep EPOLLIN, error response, or
+        // build the real response and switch to EPOLLOUT).
+        
         ReadResult result = readRequest(fd, client);
 
         if (result == ReadResult::incomplete)
@@ -73,13 +79,31 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
             return 1;
         }
 
+        if (result == ReadResult::bad_request)
+        {
+            client.responseBuffer = buildErrorResponse(400);
+            client.drainAfterSend = true;
+            if (!set_events(poll_fd, fd, EPOLLOUT))
+                drop_client(poll_fd, fd, clients);
+            return 1;
+        }
+
         if (result != ReadResult::complete) // client_closed / recv_failed: nobody to answer
         {
             drop_client(poll_fd, fd, clients);
             return 1;
         }
 
-        // in this block we should parse and find out what the response should be
+
+        
+        // PARSER (call 2): the parser returned DONE, so the filled Request
+        // (method, path, headers, body) is ready here.
+        // ROUTING: decide what to serve from the Request (+ config later), e.g. 405 if
+        // the method is not allowed for this location. Well-formedness is the parser's
+        // job (400); permission is routing's job (405).
+        // RESPONSE BUILDER: Request in, response string out (replaces the hardcoded path).
+        
+        
         client.responseBuffer = buildHtmlResponse("sockets-and-epoll.html");
 
         if (!set_events(poll_fd, fd, EPOLLOUT))

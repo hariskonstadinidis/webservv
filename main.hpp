@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   main.hpp                                           :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: lpieck <lpieck@student.codam.nl>           +#+  +:+       +#+        */
+/*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/13 16:16:00 by hkonstan          #+#    #+#             */
-/*   Updated: 2026/11/27 16:56:40 by lpieck           ###   ########.fr       */
+/*   Updated: 2026/12/01 16:36:21 by hariskon         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -29,9 +29,12 @@
 #include <sstream>
 #include <unordered_map>
 #include <chrono>
+#include "parser.hpp"
 
 struct Client
 {
+    Request         request;
+    RequestParser   parser;
     std::string requestBuffer;
     std::string responseBuffer;
     size_t      bytesSent = 0;
@@ -59,6 +62,7 @@ enum class ReadResult
     incomplete,     // headers not finished yet, keep reading
     complete,       // "\r\n\r\n" found, headers are in the buffer
     too_large,      // headers exceed the maximum header size
+    bad_request,    // malformed request
     client_closed,  // client closed the connection
     recv_failed
 };

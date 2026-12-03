@@ -1,24 +1,5 @@
 #include "main.hpp"
 
-// Maximum size of the request line + headers (everything before "\r\n\r\n").
-static const size_t MAX_HEADER_SIZE = 8192;
-
-static ReadResult checkHeaders(const std::string &request)
-{
-    size_t headerEnd = request.find("\r\n\r\n");
-
-    if (headerEnd == std::string::npos)
-    {
-        if (request.size() > MAX_HEADER_SIZE)
-            return ReadResult::too_large;
-        return ReadResult::incomplete;
-    }
-
-    if (headerEnd > MAX_HEADER_SIZE)
-        return ReadResult::too_large;
-    return ReadResult::complete;
-}
-
 ReadResult readRequest(int fd, Client &client)
 {
     char buffer[4096];
@@ -34,7 +15,18 @@ ReadResult readRequest(int fd, Client &client)
 
     std::cout << "request received\n";
     client.requestBuffer.append(buffer, received);
-    return checkHeaders(client.requestBuffer);
+    
+    switch (parseRequest(client.requestBuffer, client.request, client.parser))
+    {
+        case ParseResult::complete:     
+            return ReadResult::complete;
+        case ParseResult::too_large:    
+            return ReadResult::too_large;
+        case ParseResult::bad_request:  
+            return ReadResult::bad_request;
+        default:                        
+            return ReadResult::incomplete;
+    }
 }
 
 // Maximum number of bytes discarded while draining before giving up.

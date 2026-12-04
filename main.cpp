@@ -6,7 +6,7 @@
 /*   By: hkonstan <hkonstan@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/12 18:40:59 by hkonstan          #+#    #+#             */
-/*   Updated: 2026/12/04 13:00:56 by hkonstan         ###   ########.fr       */
+/*   Updated: 2026/12/04 14:19:57 by hkonstan         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -19,72 +19,46 @@ static void handle_sigint(int)
     g_stop = 1;
 }
 
-int create_server()
+int main(int argc, char **argv)
 {
-    //CREATES SOCKET
-    int server_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (server_fd == -1)
+    if (argc > 2)
     {
-        std::cerr << "server socket creation failed: " << strerror(errno) << "\n";
-        return 0;
-    }
-    //CREATES ADDRESS
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(8080);
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-
-    //BIND ADRESS TO THAT SOCKET
-    if (bind(server_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == -1)
-    {
-        std::cerr << "bind: " << strerror(errno) << "\n";
-        close(server_fd);
-        return 0;
+        std::cerr << "usage: " << argv[0] << " [config file]\n";
+        return 1;
     }
 
-    //PREPARE THE SOCKET TO RECEIVE REQUESTS
-    if (listen(server_fd, 10) == -1)
-    {
-        std::cerr << "listen: " << strerror(errno) << "\n";
-        close(server_fd);
-        return 0;
-    }
-    return server_fd;
-}
-
-int main()
-{
-    //CREATES SOCKET
-	int server_fd = create_server();
-	if (server_fd == 0)
-	{
-		return 1;
-	}
+    //PARSE THE CONFIG AND OPEN ONE LISTENING SOCKET PER host:port
+    std::vector<ServerConfig> servers;
+    std::vector<Listener> listeners;
+    if (!parseConfig(argc == 2 ? argv[1] : "config/default.conf", servers)
+        || !openListeners(servers, listeners))
+        return 1;
 
     //SIGINT SETS A FLAG; epoll_wait IS NEVER RESTARTED AFTER A SIGNAL, SO IT RETURNS EINTR
     signal(SIGINT, handle_sigint);
 
-    //CREATE AN EVENT FOR THE SERVER
-    epoll_event event{};
-    event.events = EPOLLIN;
-    event.data.fd = server_fd;
-    
     //CREATE A POLL INSTANCE TO MONITOR THE REQUESTS
     int poll_fd = epoll_create(1);
     if (poll_fd == -1)
     {
         std::cerr << "epoll instance failed: " << strerror(errno) << "\n";
-        close(server_fd);
+        closeListeners(listeners);
         return 1;
     }
-	
-    //ADD SERVER SOCKET TO THE MONITORING INSTANCE
-    if (epoll_ctl(poll_fd, EPOLL_CTL_ADD, server_fd, &event) == -1)
+
+    //ADD EVERY LISTENING SOCKET TO THE MONITORING INSTANCE
+    for (const Listener &listener : listeners)
     {
-        std::cerr << "epoll_ctl failed: " << strerror(errno) << "\n";
-        close(poll_fd);
-        close(server_fd);
-        return 1;
+        epoll_event event{};
+        event.events = EPOLLIN;
+        event.data.fd = listener.fd;
+        if (epoll_ctl(poll_fd, EPOLL_CTL_ADD, listener.fd, &event) == -1)
+        {
+            std::cerr << "epoll_ctl failed: " << strerror(errno) << "\n";
+            close(poll_fd);
+            closeListeners(listeners);
+            return 1;
+        }
     }
 
     //CREATE THE EVENT ARRAY TO STORE THE EVENTS EPOLL RETURNS
@@ -111,7 +85,7 @@ int main()
             uint32_t flags = events[i].events;
 
             // a failure only affects that one fd/client; the handlers log and clean up themselves
-            if (fd == server_fd)
+            if (findListener(listeners, fd))
                 server(flags, fd, poll_fd, clients);
             else
                 client_(flags, fd, poll_fd, clients);
@@ -124,7 +98,7 @@ int main()
     for (auto &entry : clients)
         close(entry.first);
     clients.clear();
-    close(server_fd);
+    closeListeners(listeners);
     close(poll_fd);
     return exit_code;
 }

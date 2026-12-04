@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   main.hpp                                           :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
+/*   By: hkonstan <hkonstan@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/13 16:16:00 by hkonstan          #+#    #+#             */
-/*   Updated: 2026/12/01 16:36:21 by hariskon         ###   ########.fr       */
+/*   Updated: 2026/12/04 14:19:25 by hkonstan         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -29,6 +29,8 @@
 #include <sstream>
 #include <unordered_map>
 #include <chrono>
+#include "config.hpp"
+#include "listeners.hpp"
 #include "parser.hpp"
 
 struct Client
@@ -42,6 +44,7 @@ struct Client
     bool        drainAfterSend = false; // response was sent before the full request was read
     bool        draining = false;       // response sent, now discarding input until the client closes
     size_t      bytesDrained = 0;
+    int         listenFd = -1;          // listening socket it came in on (picks the server later)
 };
 
 enum class State

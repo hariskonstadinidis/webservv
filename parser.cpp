@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   parser.cpp                                         :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
+/*   By: hkonstan <hkonstan@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/01 15:39:45 by hariskon          #+#    #+#             */
-/*   Updated: 2026/12/03 11:28:48 by hariskon         ###   ########.fr       */
+/*   Updated: 2026/12/04 14:10:42 by hkonstan         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -31,11 +31,43 @@ static ParseResult checkHeaders(const std::string &buffer)
     return ParseResult::complete;
 }
 
+int checkMethod(std::string &method)
+{
+    const std::string valid_method[3] = {"GET", "POST", "DELETE"};
+        const std::string invalid_method[6] = {"HEAD", "PATCH", "PUT", "OPTIONS", "CONNECT", "TRACE"};
+        const std::string validChars = 
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        "abcdefghijklmnopqrstuvwxyz"
+        "0123456789"
+        "!#$%&'*+-.^_`|~";
+        
+        if (valid_method->find(method))
+        {
+            return 1;
+        }
+        else if(method.find_first_of(validChars) == std::string::npos)
+        {
+            return 500;
+        }
+        else
+        {
+            return 400;
+        }
+}
+
 static ParseResult checkLine(const std::string &buffer, Request &request, RequestParser &parser)
 {
     (void)buffer;
     (void)request;
     (void)parser;
+    
+    size_t end = buffer.find("\r\n");
+    if (end != std::string::npos)
+    {
+        request.method = buffer.substr(0, buffer.find(' '));
+        checkMethod(request.method);
+    }
+    
     return ParseResult::incomplete;
 }
 

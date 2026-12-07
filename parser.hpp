@@ -32,6 +32,7 @@ struct Request
     std::string version;
     std::unordered_map<std::string, std::string> headers;
     std::string body;
+    int         code = 200;     // status decided so far; anything but 200 means answer with an error
 };
 
 struct RequestParser

@@ -1,16 +1,32 @@
 CXX = c++
-CXXFLAGS = -Wall -Wextra -Werror -std=c++17
+CXXFLAGS = -Wall -Wextra -Werror -std=c++17 -MMD -MP
 
 NAME = webserv
+BUILD_DIR = build
 SRCS = main.cpp server.cpp client.cpp request.cpp response.cpp timeout.cpp \
-config_utils.cpp config_directives.cpp config_parser.cpp listeners.cpp
+	parser.cpp config_utils.cpp config_directives.cpp config_parser.cpp listeners.cpp
+OBJS = $(addprefix $(BUILD_DIR)/, $(SRCS:.cpp=.o))
+DEPS = $(OBJS:.o=.d)
 
 all: $(NAME)
 
-$(NAME):
-	$(CXX) $(CXXFLAGS) $(SRCS) -o $(NAME)
+$(NAME): $(OBJS)
+	$(CXX) $(CXXFLAGS) $(OBJS) -o $(NAME)
+
+$(BUILD_DIR)/%.o: %.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
 
 clean:
+	rm -rf $(BUILD_DIR)
+
+fclean: clean
 	rm -f $(NAME)
 
-re: clean all
+re: fclean all
+
+-include $(DEPS)
+
+.PHONY: all clean fclean re

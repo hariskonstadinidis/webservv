@@ -4,8 +4,15 @@
 #include <cerrno>
 #include <cstring>
 #include <unistd.h>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <netdb.h>
+
+bool setupFd(int fd)
+{
+    return fcntl(fd, F_SETFL, O_NONBLOCK) != -1
+        && fcntl(fd, F_SETFD, FD_CLOEXEC) != -1;
+}
 
 // socket -> setsockopt(SO_REUSEADDR) -> bind -> listen on host:port.
 // Returns the fd, or -1 after printing the reason.
@@ -29,6 +36,14 @@ static int createListener(const std::string &host, int port)
     if (fd == -1)
     {
         std::cerr << "socket " << where << ": " << strerror(errno) << "\n";
+        freeaddrinfo(result);
+        return -1;
+    }
+
+    if (!setupFd(fd))
+    {
+        std::cerr << "fcntl " << where << ": " << strerror(errno) << "\n";
+        close(fd);
         freeaddrinfo(result);
         return -1;
     }

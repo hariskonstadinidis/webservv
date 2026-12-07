@@ -81,7 +81,7 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
 
         if (result == ReadResult::bad_request)
         {
-            client.responseBuffer = buildErrorResponse(400);
+            client.responseBuffer = buildErrorResponse(client.request.code);
             client.drainAfterSend = true;
             if (!set_events(poll_fd, fd, EPOLLOUT))
                 drop_client(poll_fd, fd, clients);

@@ -29,6 +29,12 @@ int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> 
             std::cerr << "accept failed: " << strerror(errno) << "\n";
             return 0;
         }
+        if (!setupFd(client_fd))
+        {
+            std::cerr << "fcntl failed: " << strerror(errno) << "\n";
+            close(client_fd);
+            return 0;
+        }
         std::cout << "client connected\n";
         
         epoll_event client_event{};

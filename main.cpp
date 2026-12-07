@@ -37,11 +37,24 @@ int main(int argc, char **argv)
     //SIGINT SETS A FLAG; epoll_wait IS NEVER RESTARTED AFTER A SIGNAL, SO IT RETURNS EINTR
     signal(SIGINT, handle_sigint);
 
+    //A send() to a client that already hung up raises SIGPIPE, which would kill the server;
+    //ignoring it makes send() fail instead, and sendResponse() drops just that client
+    signal(SIGPIPE, SIG_IGN);
+
     //CREATE A POLL INSTANCE TO MONITOR THE REQUESTS
     int poll_fd = epoll_create(1);
     if (poll_fd == -1)
     {
         std::cerr << "epoll instance failed: " << strerror(errno) << "\n";
+        closeListeners(listeners);
+        return 1;
+    }
+
+    // the epoll fd is never read/written directly, so only close-on-exec applies
+    if (fcntl(poll_fd, F_SETFD, FD_CLOEXEC) == -1)
+    {
+        std::cerr << "fcntl failed: " << strerror(errno) << "\n";
+        close(poll_fd);
         closeListeners(listeners);
         return 1;
     }

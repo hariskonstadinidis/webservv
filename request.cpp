@@ -15,18 +15,7 @@ ReadResult readRequest(int fd, Client &client)
 
     std::cout << "request received\n";
     client.requestBuffer.append(buffer, received);
-    
-    switch (parseRequest(client.requestBuffer, client.request, client.parser))
-    {
-        case ParseResult::complete:     
-            return ReadResult::complete;
-        case ParseResult::too_large:    
-            return ReadResult::too_large;
-        case ParseResult::bad_request:  
-            return ReadResult::bad_request;
-        default:                        
-            return ReadResult::incomplete;
-    }
+    return ReadResult::received;
 }
 
 // Maximum number of bytes discarded while draining before giving up.

@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   client.cpp                                         :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: hkonstan <hkonstan@student.42.fr>          +#+  +:+       +#+        */
+/*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/21 15:15:10 by hariskon          #+#    #+#             */
-/*   Updated: 2026/12/04 13:21:12 by hkonstan         ###   ########.fr       */
+/*   Updated: 2026/12/08 14:15:48 by hariskon         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -58,53 +58,42 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
             return 1;
         }
 
-        // PARSER (call 1): after readRequest() has appended the new bytes, run the
-        // parser on client.requestBuffer. It needs no fd/epoll, only strings + its own
-        // state (stage, byte offset). It returns INCOMPLETE / ERROR(code) / DONE,
-        // and this function reacts to that result (keep EPOLLIN, error response, or
-        // build the real response and switch to EPOLLOUT).
-        
-        ReadResult result = readRequest(fd, client);
-
-        if (result == ReadResult::incomplete)
-            return 1;
-
-        if (result == ReadResult::too_large)
-        {
-            // the client may still be sending headers, so drain after the response
-            client.responseBuffer = buildErrorResponse(431);
-            client.drainAfterSend = true;
-            if (!set_events(poll_fd, fd, EPOLLOUT))
-                drop_client(poll_fd, fd, clients);
-            return 1;
-        }
-
-        if (result == ReadResult::bad_request)
-        {
-            client.responseBuffer = buildErrorResponse(client.request.code);
-            client.drainAfterSend = true;
-            if (!set_events(poll_fd, fd, EPOLLOUT))
-                drop_client(poll_fd, fd, clients);
-            return 1;
-        }
-
-        if (result != ReadResult::complete) // client_closed / recv_failed: nobody to answer
+        ReadResult read = readRequest(fd, client);
+        if (read != ReadResult::received)
         {
             drop_client(poll_fd, fd, clients);
             return 1;
         }
 
+        ParseStage stage = parseRequest(client.requestBuffer, client.request, client.parser);
 
-        
-        // PARSER (call 2): the parser returned DONE, so the filled Request
-        // (method, path, headers, body) is ready here.
-        // ROUTING: decide what to serve from the Request (+ config later), e.g. 405 if
-        // the method is not allowed for this location. Well-formedness is the parser's
-        // job (400); permission is routing's job (405).
-        // RESPONSE BUILDER: Request in, response string out (replaces the hardcoded path).
-        
-        
-        client.responseBuffer = buildHtmlResponse("sockets-and-epoll.html");
+        if (stage == ParseStage::headers_done)
+        {
+            // ROUTING (TODO): pick the server (Host) and location (path) for this request,
+            // answer 405 / redirects here, and set the location's body limit:
+            //     client.parser.maxBodySize = location.maxBodySize;
+            // until then the parser's default limit (1 MiB) applies
+            startBody(client.request, client.parser);
+            stage = parseRequest(client.requestBuffer, client.request, client.parser);
+        }
+
+        if (stage == ParseStage::failed)
+        {
+            // bad request (status in request.code); the client may still be sending,
+            // so drain after the response
+            client.responseBuffer = buildErrorResponse(client.request.code);
+            client.drainAfterSend = true;
+        }
+        else if (stage == ParseStage::done)
+        {
+            // ROUTING: decide what to serve from the Request (+ config later), e.g. 405 if
+            // the method is not allowed for this location. Well-formedness is the parser's
+            // job (400); permission is routing's job (405).
+            // RESPONSE BUILDER: Request in, response string out (replaces the hardcoded path).
+            client.responseBuffer = buildHtmlResponse("sockets-and-epoll.html");
+        }
+        else
+            return 1;                       // request still arriving: wait for more bytes
 
         if (!set_events(poll_fd, fd, EPOLLOUT))
             drop_client(poll_fd, fd, clients);

@@ -31,7 +31,7 @@
 #include <chrono>
 #include "config.hpp"
 #include "listeners.hpp"
-#include "parser.hpp"
+#include "request_parser.hpp"
 
 struct Client
 {
@@ -60,12 +60,10 @@ enum class SendResult
     failed
 };
 
+// Outcome of one recv() (I/O only; parsing outcomes live in the parser's stage).
 enum class ReadResult
 {
-    incomplete,     // headers not finished yet, keep reading
-    complete,       // "\r\n\r\n" found, headers are in the buffer
-    too_large,      // headers exceed the maximum header size
-    bad_request,    // malformed request
+    received,       // new bytes were appended to the request buffer
     client_closed,  // client closed the connection
     recv_failed
 };

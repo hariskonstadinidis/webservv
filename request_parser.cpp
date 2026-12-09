@@ -6,7 +6,7 @@
 /*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/01 15:39:45 by hariskon          #+#    #+#             */
-/*   Updated: 2026/12/08 15:36:44 by hariskon         ###   ########.fr       */
+/*   Updated: 2026/12/09 13:28:07 by hariskon         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -85,7 +85,7 @@ static int checkTarget(const std::string &target)
 }
 
 // Returns the status for the version: 200 = HTTP/1.0 or HTTP/1.1, 400 = malformed
-// (not "HTTP/<digit>.<digit>"), 505 = well-formed but not a version we speak.
+// (not "HTTP/<digit>.<digit>"), 505 = well-formed but not a version we accept.
 static int checkVersion(const std::string &version)
 {
     if (version.size() != 8 || version.compare(0, 5, "HTTP/") != 0
@@ -125,48 +125,24 @@ static bool percentDecode(const std::string &in, std::string &out)
     return true;
 }
 
-// Resolves "." and ".." in an already decoded path and drops empty segments ("//"):
-//   "/a/b/../c" -> "/a/c"     "/a/./b//c" -> "/a/b/c"     "/a/b/" -> "/a/b/"
-// A trailing '/' is kept (it means "directory", which routing needs for index/autoindex);
-// a path ending in "/." or "/.." also names a directory, so it gets one too.
-// Returns false if ".." would climb above "/" ("/../etc/passwd"): such a path could
-// escape the root directory once routing joins it with root.
-static bool normalizePath(const std::string &path, std::string &out)
+// Returns true if a decoded path has a ".." segment ("/a/../b", "/..", "/a/.."). Real
+// clients never send one (browsers and curl remove them first), and joined with the
+// root it could reach files outside of it, so such a path is refused instead of resolved.
+// Only a segment that is exactly ".." counts: "/a..b", "/..." and "/..a" are normal names.
+static bool hasDotDotSegment(const std::string &path)
 {
-    std::vector<std::string> segments;
-    bool directory = false;         // does the last segment name a directory?
-    size_t start = 1;               // skip the leading '/'
+    size_t start = 0;
 
     while (start <= path.size())
     {
         size_t slash = path.find('/', start);
         if (slash == std::string::npos)
             slash = path.size();
-        std::string segment = path.substr(start, slash - start);
-
-        if (segment == "..")
-        {
-            if (segments.empty())
-                return false;       // above the root
-            segments.pop_back();
-        }
-        else if (!segment.empty() && segment != ".")
-            segments.push_back(segment);
-
-        directory = (segment.empty() || segment == "." || segment == "..");
+        if (path.compare(start, slash - start, "..") == 0)
+            return true;
         start = slash + 1;
     }
-
-    out = "/";
-    for (size_t i = 0; i < segments.size(); i++)
-    {
-        if (i > 0)
-            out += '/';
-        out += segments[i];
-    }
-    if (directory && !segments.empty())
-        out += '/';
-    return true;
+    return false;
 }
 
 static bool parseRequestLine(const std::string &buffer, Request &request, RequestParser &parser)
@@ -196,11 +172,10 @@ static bool parseRequestLine(const std::string &buffer, Request &request, Reques
 
     // split at the first '?': the path is decoded, the query is kept as sent
     // (split before decoding, so an encoded "%3F" stays part of the path),
-    // then "." and ".." are resolved (after decoding, so "%2e%2e" is caught too)
+    // then ".." segments are refused (after decoding, so "%2e%2e" is caught too)
     size_t question = target.find('?');
-    std::string decoded;
     std::string path;
-    if (!percentDecode(target.substr(0, question), decoded) || !normalizePath(decoded, path))
+    if (!percentDecode(target.substr(0, question), path) || hasDotDotSegment(path))
     {
         fail(request, parser, 400);
         return true;

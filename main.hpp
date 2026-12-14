@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   main.hpp                                           :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: lpieck <lpieck@student.codam.nl>           +#+  +:+       +#+        */
+/*   By: hkonstan <hkonstan@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/13 16:16:00 by hkonstan          #+#    #+#             */
-/*   Updated: 2026/11/27 16:56:40 by lpieck           ###   ########.fr       */
+/*   Updated: 2026/12/04 14:19:25 by hkonstan         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -31,9 +31,12 @@
 #include <chrono>
 #include "config.hpp"
 #include "listeners.hpp"
+#include "request_parser.hpp"
 
 struct Client
 {
+    Request         request;
+    RequestParser   parser;
     std::string requestBuffer;
     std::string responseBuffer;
     size_t      bytesSent = 0;
@@ -57,11 +60,10 @@ enum class SendResult
     failed
 };
 
+// Outcome of one recv() (I/O only; parsing outcomes live in the parser's stage).
 enum class ReadResult
 {
-    incomplete,     // headers not finished yet, keep reading
-    complete,       // "\r\n\r\n" found, headers are in the buffer
-    too_large,      // headers exceed the maximum header size
+    received,       // new bytes were appended to the request buffer
     client_closed,  // client closed the connection
     recv_failed
 };

@@ -1,5 +1,6 @@
 # Parser tests (doctest). From the project root:  make -C tests
-#   make          build and run all tests
+#   make          build the tests only
+#   make test     build and run all tests
 #   ./parser_tests -tc="*chunked*"     run only matching test cases
 #   ./parser_tests -s                  also show passing checks
 #   ./parser_tests --no-skip           include skipped (not yet implemented) tests
@@ -13,6 +14,8 @@ OBJS = $(BUILD_DIR)/test_main.o $(BUILD_DIR)/test_request_parser.o $(BUILD_DIR)/
 DEPS = $(OBJS:.o=.d)
 
 all: $(NAME)
+
+test: $(NAME)
 	./$(NAME)
 
 $(NAME): $(OBJS)
@@ -38,4 +41,4 @@ re: fclean all
 
 -include $(DEPS)
 
-.PHONY: all clean fclean re
+.PHONY: all test clean fclean re

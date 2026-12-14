@@ -19,6 +19,9 @@ $(BUILD_DIR)/%.o: %.cpp | $(BUILD_DIR)
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
+test: $(NAME)
+	$(MAKE) -C tests test
+
 clean:
 	rm -rf $(BUILD_DIR)
 
@@ -29,4 +32,4 @@ re: fclean all
 
 -include $(DEPS)
 
-.PHONY: all clean fclean re
+.PHONY: all test clean fclean re

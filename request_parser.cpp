@@ -6,7 +6,7 @@
 /*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/01 15:39:45 by hariskon          #+#    #+#             */
-/*   Updated: 2026/12/09 13:28:07 by hariskon         ###   ########.fr       */
+/*   Updated: 2026/12/11 15:53:01 by hariskon         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -258,9 +258,10 @@ static bool parseContentLength(const std::string &text, size_t &out)
 // Returns 200 if fine, otherwise the status to fail with.
 static int finishHeaders(const Request &request, RequestParser &parser)
 {
-    std::unordered_map<std::string, std::string>::const_iterator host = request.headers.find("host");
-    std::unordered_map<std::string, std::string>::const_iterator length = request.headers.find("content-length");
-    std::unordered_map<std::string, std::string>::const_iterator encoding = request.headers.find("transfer-encoding");
+    //the following vars are std::unordered_map<std::string, std::string>::const iterator
+    auto host = request.headers.find("host");
+    auto length = request.headers.find("content-length");
+    auto encoding = request.headers.find("transfer-encoding");
 
     // HTTP/1.1 requires Host (HTTP/1.0 does not)
     if (request.version == "HTTP/1.1" && host == request.headers.end())

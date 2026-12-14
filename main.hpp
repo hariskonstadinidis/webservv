@@ -3,10 +3,10 @@
 /*                                                        :::      ::::::::   */
 /*   main.hpp                                           :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: hkonstan <hkonstan@student.42.fr>          +#+  +:+       +#+        */
+/*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/13 16:16:00 by hkonstan          #+#    #+#             */
-/*   Updated: 2026/12/04 14:19:25 by hkonstan         ###   ########.fr       */
+/*   Updated: 2026/12/14 15:17:48 by hariskon         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -24,7 +24,6 @@
 #include <cerrno>
 #include <cstring>
 #include <csignal>
-#include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
@@ -32,6 +31,7 @@
 #include "config.hpp"
 #include "listeners.hpp"
 #include "request_parser.hpp"
+#include "routing.hpp"
 
 struct Client
 {
@@ -44,7 +44,9 @@ struct Client
     bool        drainAfterSend = false; // response was sent before the full request was read
     bool        draining = false;       // response sent, now discarding input until the client closes
     size_t      bytesDrained = 0;
-    int         listenFd = -1;          // listening socket it came in on (picks the server later)
+    const Listener *listener = nullptr; // listener it came in on (its servers are the routing candidates)
+    const ServerConfig *server = nullptr;   // chosen at headers_done by the Host header
+    const Location     *location = nullptr; // chosen at headers_done by the path (null: none matches)
 };
 
 enum class State
@@ -68,7 +70,7 @@ enum class ReadResult
     recv_failed
 };
 
-int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients);
+int server(uint32_t flags, const Listener *listener, int poll_fd, std::unordered_map<int, Client> &clients);
 int client_(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients);
 void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients);
 

@@ -98,8 +98,8 @@ int main(int argc, char **argv)
             uint32_t flags = events[i].events;
 
             // a failure only affects that one fd/client; the handlers log and clean up themselves
-            if (findListener(listeners, fd))
-                server(flags, fd, poll_fd, clients);
+            if (const Listener *listener = findListener(listeners, fd))
+                server(flags, listener, poll_fd, clients);
             else
                 client_(flags, fd, poll_fd, clients);
         }

@@ -6,7 +6,7 @@
 /*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/21 15:15:10 by hariskon          #+#    #+#             */
-/*   Updated: 2026/12/08 14:15:48 by hariskon         ###   ########.fr       */
+/*   Updated: 2026/12/14 15:31:37 by hariskon         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -69,10 +69,14 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
 
         if (stage == ParseStage::headers_done)
         {
-            // ROUTING (TODO): pick the server (Host) and location (path) for this request,
-            // answer 405 / redirects here, and set the location's body limit:
-            //     client.parser.maxBodySize = location.maxBodySize;
-            // until then the parser's default limit (1 MiB) applies
+            // ROUTING: Host picks the server, the path picks the location; the body limit
+            // is the location's (the server's if no location matches).
+            // TODO: answer 405 / redirects here.
+            const std::string hostHeader = client.request.headers.count("host")
+                ? client.request.headers.at("host") : "";
+            client.server = findServer(*client.listener, hostHeader);
+            client.location = findLocation(*client.server, client.request.gpath);
+            client.parser.maxBodySize = client.location ? client.location->maxBodySize: client.server->maxBodySize;
             startBody(client.request, client.parser);
             stage = parseRequest(client.requestBuffer, client.request, client.parser);
         }
@@ -86,10 +90,8 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
         }
         else if (stage == ParseStage::done)
         {
-            // ROUTING: decide what to serve from the Request (+ config later), e.g. 405 if
-            // the method is not allowed for this location. Well-formedness is the parser's
-            // job (400); permission is routing's job (405).
-            // RESPONSE BUILDER: Request in, response string out (replaces the hardcoded path).
+            // TODO response builder: Request + client.server/location in, response string out
+            // (replaces the hardcoded path).
             client.responseBuffer = buildHtmlResponse("sockets-and-epoll.html");
         }
         else

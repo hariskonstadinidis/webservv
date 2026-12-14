@@ -11,6 +11,8 @@
 /* ************************************************************************** */
 
 #include "main.hpp"
+#include "post_checks.hpp"
+#include "upload_handler.hpp"
 
 
 void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients)
@@ -77,22 +79,49 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
             client.server = findServer(*client.listener, hostHeader);
             client.location = findLocation(*client.server, client.request.gpath);
             client.parser.maxBodySize = client.location ? client.location->maxBodySize: client.server->maxBodySize;
-            startBody(client.request, client.parser);
-            stage = parseRequest(client.requestBuffer, client.request, client.parser);
+
+            // POST: refuse an upload that can't succeed before reading its body (post_checks.cpp)
+            int postStatus = 200;
+            if (client.request.method == "POST")
+                postStatus = checkPost(client.request, client.location);
+
+            if (postStatus != 200)
+            {
+                // handled like a parser error: the failed branch below sends the error page
+                client.request.code = postStatus;
+                client.parser.stage = ParseStage::failed;
+                stage = ParseStage::failed;
+            }
+            else
+            {
+                startBody(client.request, client.parser);
+                stage = parseRequest(client.requestBuffer, client.request, client.parser);
+            }
         }
 
         if (stage == ParseStage::failed)
         {
             // bad request (status in request.code); the client may still be sending,
             // so drain after the response
-            client.responseBuffer = buildErrorResponse(client.request.code);
+            if (client.request.code == 405 && client.location)
+                client.responseBuffer = buildMethodNotAllowedResponse(*client.location);
+            else
+                client.responseBuffer = buildErrorResponse(client.request.code);
             client.drainAfterSend = true;
         }
         else if (stage == ParseStage::done)
         {
             // TODO response builder: Request + client.server/location in, response string out
             // (replaces the hardcoded path).
-            client.responseBuffer = buildHtmlResponse("sockets-and-epoll.html");
+            if (client.request.method == "POST")
+                client.responseBuffer = handleUpload(*client.location, client.request);   // upload_handler.cpp
+            else
+                client.responseBuffer = buildHtmlResponse("sockets-and-epoll.html");
+
+            // the request is handled: give its memory back now (an upload can be megabytes)
+            // instead of when the client is dropped. clear() would keep the memory reserved.
+            std::string().swap(client.requestBuffer);
+            std::string().swap(client.request.body);
         }
         else
             return 1;                       // request still arriving: wait for more bytes

@@ -4,7 +4,8 @@ CXXFLAGS = -Wall -Wextra -Werror -std=c++17 -MMD -MP
 NAME = webserv
 BUILD_DIR = build
 SRCS = main.cpp server.cpp client.cpp request.cpp response.cpp timeout.cpp routing.cpp \
-	request_parser.cpp config_utils.cpp config_directives.cpp config_parser.cpp listeners.cpp
+	request_parser.cpp config_utils.cpp config_directives.cpp config_parser.cpp listeners.cpp \
+	post_checks.cpp multipart_parser.cpp upload_storage.cpp upload_handler.cpp
 OBJS = $(addprefix $(BUILD_DIR)/, $(SRCS:.cpp=.o))
 DEPS = $(OBJS:.o=.d)
 

@@ -1,2 +1,5 @@
 webserv
 CLAUDE.md
+*.o
+*.d
+tests/parser_tests

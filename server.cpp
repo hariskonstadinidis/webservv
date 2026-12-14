@@ -3,16 +3,16 @@
 /*                                                        :::      ::::::::   */
 /*   server.cpp                                         :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: hkonstan <hkonstan@student.42.fr>          +#+  +:+       +#+        */
+/*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/21 15:15:07 by hariskon          #+#    #+#             */
-/*   Updated: 2026/12/04 13:08:32 by hkonstan         ###   ########.fr       */
+/*   Updated: 2026/12/14 15:18:06 by hariskon         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 #include "main.hpp"
 
-int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients)
+int server(uint32_t flags, const Listener *listener, int poll_fd, std::unordered_map<int, Client> &clients)
 {
     
     // if (flags & (EPOLLERR | EPOLLHUP))
@@ -23,7 +23,7 @@ int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> 
     
     if (flags & EPOLLIN)
     {
-        int client_fd = accept(fd, nullptr, nullptr);
+        int client_fd = accept(listener->fd, nullptr, nullptr);
         if (client_fd == -1)
         {
             std::cerr << "accept failed: " << strerror(errno) << "\n";
@@ -49,7 +49,7 @@ int server(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> 
         }
 
         Client new_client;
-        new_client.listenFd = fd;
+        new_client.listener = listener;
         clients.emplace(client_fd, new_client);
     }
     return 1;

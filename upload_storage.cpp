@@ -14,7 +14,6 @@
 
 #include <cerrno>
 #include <fcntl.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 // How many numbered names ("cat_1.png", "cat_2.png", ...) to try before giving up.
@@ -28,15 +27,6 @@ std::string safeFileName(const std::string &name)
     if (base.empty() || base == "." || base == "..")
         return "";
     return base;
-}
-
-bool isDirectory(const std::string &path)
-{
-    struct stat info;
-
-    if (stat(path.c_str(), &info) == -1)
-        return false;
-    return S_ISDIR(info.st_mode);
 }
 
 // Adds a number in front of the extension:

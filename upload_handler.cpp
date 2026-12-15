@@ -13,6 +13,7 @@
 #include "upload_handler.hpp"
 #include "multipart_parser.hpp"
 #include "upload_storage.hpp"
+#include "file_utils.hpp"     // isDirectory
 #include "main.hpp"     // buildErrorResponse
 
 #include <iostream>

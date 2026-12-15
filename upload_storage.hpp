@@ -20,9 +20,6 @@
 // Returns "" when nothing usable is left ("", "." or "..").
 std::string safeFileName(const std::string &name);
 
-// True if `path` exists and is a directory.
-bool isDirectory(const std::string &path);
-
 // Writes `content` to a NEW file `wantedName` inside `directory`. An existing file is
 // never overwritten: if "cat.png" exists, it tries "cat_1.png", "cat_2.png", ...
 // On success returns true and sets `savedName` to the name that was used.

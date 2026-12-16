@@ -109,7 +109,7 @@
 <body>
 
 <h1>webserv: program flow</h1>
-<p class="sub">State of <code>main</code> at commit <code>935d53e</code> (GET, POST uploads, routing). Red dashed boxes are what is still missing.</p>
+<p class="sub">State of <code>main</code> at commit <code>935d53e</code> (GET, POST uploads, routing) plus the uncommitted redirects and the method check. Red dashed boxes are what is still missing.</p>
 
 <div class="legend">
   <span><i class="sw" style="border-color:var(--done);background:var(--done-bg)"></i>implemented</span>
@@ -180,7 +180,7 @@
       <div class="arrow"></div>
       <div class="box"><b>parseRequest()</b><small>request line → headers (400 / 431 / 501 / 505)</small></div>
       <div class="arrow"><span class="lbl">headers_done</span></div>
-      <div class="box decision"><b>routing</b><small>see 4</small></div>
+      <div class="box decision"><b>handleHeaders()</b><small>routing, see 4</small></div>
     </div>
     <div class="branch"><span class="stub"></span><span class="cond">EPOLLOUT</span>
       <div class="box"><b>sendResponse()</b><small>partial <code>send</code> from <code>bytesSent</code></small></div>
@@ -195,21 +195,21 @@
 
 <!-- 4. ROUTING + BODY + HANDLERS -->
 <section>
-  <h2>4 · Routing, body, handlers</h2>
+  <h2>4 · Routing, body, handlers &nbsp;<span class="mono" style="text-transform:none;letter-spacing:0">handleHeaders() in client.cpp · routing.cpp</span></h2>
 
   <div class="row">
     <div class="box"><b>findServer()</b><small>Host header → server_name among the listener's servers, else the first</small></div>
     <div class="arrow"></div>
     <div class="box"><b>findLocation()</b><small>longest prefix match (null if none); sets <code>maxBodySize</code></small></div>
-    <div class="arrow todo"></div>
-    <div class="box todo"><b>redirect (<code>return 301 /</code>) <span class="tag">TODO</span></b><small>answer 301/302 + Location here; now <code>/old</code> gives 404</small></div>
-    <div class="arrow todo"></div>
-    <div class="box todo"><b>405 for every method <span class="tag">TODO</span></b><small>one method check at routing (now only inside POST / GET)</small></div>
+    <div class="arrow"></div>
+    <div class="box"><b>redirect</b><small>location has <code>return &lt;code&gt; &lt;url&gt;</code> → stage failed with that code, any method, body not read</small></div>
+    <div class="arrow"></div>
+    <div class="box"><b>allowsMethod()</b><small>method not in the location's <code>methods</code> → 405, for every method (no location: handlers decide)</small></div>
   </div>
 
   <div class="down"><span class="lbl">POST only</span></div>
   <div class="row">
-    <div class="box"><b>checkPost()</b><small>no location → 403 · not allowed → 405 + Allow · no upload_store → 403 · no length → 411</small></div>
+    <div class="box"><b>checkPost()</b><small>no location → 403 · no upload_store → 403 · no length → 411</small></div>
     <div class="arrow"></div>
     <div class="box"><b>startBody()</b><small>Content-Length &gt; limit → 413</small></div>
     <div class="arrow"></div>
@@ -218,11 +218,17 @@
     <div class="box opt"><b>Expect: 100-continue <span class="tag o">OPT</span></b><small>avoids curl's 1 s wait on big uploads</small></div>
   </div>
 
-  <div class="down"><span class="lbl">stage == failed</span></div>
+  <div class="down"><span class="lbl">stage == failed → buildEarlyResponse(), sets drainAfterSend</span></div>
   <div class="row">
-    <div class="box err"><b>buildErrorResponse(code)</b><small>serves hardcoded <code>errors/&lt;code&gt;.html</code> or a generated page; sets drainAfterSend</small></div>
-    <div class="arrow todo"></div>
-    <div class="box todo"><b>use config <code>error_page</code> <span class="tag">TODO</span></b><small><code>Location::errorPages</code> is parsed but never read</small></div>
+    <div class="stack">
+      <div class="box"><b>buildRedirectResponse()</b><small>redirect code → 301/302/303/307/308 + <code>Location: &lt;url&gt;</code></small></div>
+      <div class="box err"><b>buildMethodNotAllowedResponse()</b><small>405 + <code>Allow: GET, …</code> from the location's methods</small></div>
+      <div class="row" style="flex-wrap:nowrap">
+        <div class="box err"><b>buildErrorResponse(code)</b><small>any other code: serves hardcoded <code>errors/&lt;code&gt;.html</code> or a generated page</small></div>
+        <div class="arrow todo"></div>
+        <div class="box todo"><b>use config <code>error_page</code> <span class="tag">TODO</span></b><small><code>Location::errorPages</code> is parsed but never read</small></div>
+      </div>
+    </div>
   </div>
 
   <div class="down"><span class="lbl">stage == done → dispatch on method</span></div>
@@ -233,7 +239,7 @@
         <div class="box"><b>handleUpload()</b><small>multipart → parts with filename, else raw body (name from URL) → safeFileName → saveNewFile → <b style="display:inline">201</b></small></div>
       </div>
       <div class="branch"><span class="stub"></span><span class="cond">GET</span>
-        <div class="box"><b>handleGet()</b><small>no location → 404 · no GET → 405 · path = root + rest</small></div>
+        <div class="box"><b>handleGet()</b><small>no location → 404 · path = root + rest</small></div>
         <div class="arrow"></div>
         <div class="stack">
           <div class="box"><b>file → 200</b><small>Content-Type from mime_types (403 if unreadable)</small></div>
@@ -243,7 +249,7 @@
     </div>
     <div class="branches" style="margin-left:40px">
       <div class="branch"><span class="stub todo"></span><span class="cond todo">DELETE</span>
-        <div class="box todo"><b>handleDelete() <span class="tag">TODO</span></b><small>now any other method gets <code>sockets-and-epoll.html</code> with 200, without a method check. Needs: 405, path → disk, 404 / 403, remove file (no <code>unlink</code> allowed: check the subject), 204</small></div>
+        <div class="box todo"><b>handleDelete() <span class="tag">TODO</span></b><small>a DELETE that passes the method check now gets <code>sockets-and-epoll.html</code> with 200. Needs: path → disk, 404 / 403, remove file (no <code>unlink</code> allowed: check the subject), 204</small></div>
       </div>
       <div class="branch"><span class="stub todo"></span><span class="cond todo">location has cgi + ext matches</span>
         <div class="box todo"><b>CGI <span class="tag">TODO</span></b><small><code>pipe</code> + <code>fork</code> + <code>dup2</code> + <code>execve</code>, env (REQUEST_METHOD, QUERY_STRING, CONTENT_LENGTH, PATH_INFO …), body to stdin, parse its headers, <code>waitpid</code>. Now a POST there gets 403 (no upload_store)</small></div>
@@ -259,24 +265,18 @@
 <section>
   <h2>5 · Still missing</h2>
   <ul class="missing">
-    <li><b>Redirects</b>
-      <p><code>return &lt;code&gt; &lt;url&gt;</code> is parsed (<code>redirectCode</code>, <code>redirectTarget</code>) but not answered; a redirect location has no root, so GET gives 404.</p>
-      <div class="where">client.cpp:77 · get_handler.cpp:132</div></li>
-    <li><b>405 for every method at routing</b>
-      <p>Only POST (checkPost) and GET (handleGet) check <code>methods</code>; DELETE and others skip the check.</p>
-      <div class="where">client.cpp:77</div></li>
     <li><b>DELETE</b>
       <p>Falls into the placeholder branch that serves <code>sockets-and-epoll.html</code>.</p>
-      <div class="where">client.cpp:121</div></li>
+      <div class="where">client.cpp:136</div></li>
     <li><b>CGI</b>
       <p>The <code>cgi .py /usr/bin/python3</code> directive is parsed but nothing executes it: fork/execve, pipes in epoll, environment, timeout, output parsing.</p>
-      <div class="where">config.hpp (Location::cgi) · post_checks.cpp:35</div></li>
+      <div class="where">config.hpp (Location::cgi) · post_checks.cpp:23</div></li>
     <li><b>Config error pages</b>
       <p><code>error_page</code> is merged into each location but <code>buildErrorResponse()</code> reads <code>errors/&lt;code&gt;.html</code> instead.</p>
       <div class="where">response.cpp · config.hpp (errorPages)</div></li>
     <li><b>Remove the placeholder page</b>
       <p><code>buildHtmlResponse("sockets-and-epoll.html")</code> is the fallback once DELETE/CGI take over.</p>
-      <div class="where">client.cpp:122</div></li>
+      <div class="where">client.cpp:137</div></li>
     <li class="o"><b>Drain up to Content-Length</b>
       <p>The fixed 64 KB drain limit can make a big rejected upload see an RST instead of the 413.</p>
       <div class="where">request.cpp:22 · UPLOAD_PLAN.md §4</div></li>

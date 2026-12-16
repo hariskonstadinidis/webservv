@@ -18,6 +18,11 @@
 
 void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients)
 {
+    // ---- CGI (added) ----
+    auto found = clients.find(fd);
+    if (found != clients.end())
+        stopCgi(found->second.cgi, poll_fd);    // CGI: kill the client's script, close its pipes
+    // ---- end CGI ----
     epoll_ctl(poll_fd, EPOLL_CTL_DEL, fd, nullptr);
     close(fd);
     clients.erase(fd);
@@ -57,8 +62,8 @@ static ParseStage handleHeaders(Client &client)
         status = client.location->redirectCode;
     else if (client.location && !allowsMethod(*client.location, client.request.method))
         status = 405;
-    else if (client.request.method == "POST")
-        status = checkPost(client.request, client.location);   // post_checks.cpp
+    else if (client.request.method == "POST" && !isCgi(client.location, client.request.gpath))
+        status = checkPost(client.request, client.location);   // post_checks.cpp; CGI scripts take POST without upload_store
 
     if (status != 200)
     {
@@ -129,6 +134,10 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
         {
             // TODO response builder: Request + client.server/location in, response string out
             // (replaces the hardcoded path).
+            // ---- CGI (added) ----
+            if (cgiRequest(client, fd, poll_fd, clients))   // CGI: script started (or error queued)
+                return 1;
+            // ---- end CGI ----
             if (client.request.method == "POST")
                 client.responseBuffer = handleUpload(*client.location, client.request);   // upload_handler.cpp
             else if (client.request.method == "GET")

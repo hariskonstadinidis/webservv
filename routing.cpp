@@ -12,6 +12,7 @@
 
 #include "routing.hpp"
 
+#include <algorithm>
 #include <cctype>
 
 static std::string lower(std::string text)
@@ -47,6 +48,15 @@ const ServerConfig *findServer(const Listener &listener, const std::string &host
     return listener.servers[0];
 }
 
+// True if `method` is in the location's `methods` list (the default is just GET).
+bool allowsMethod(const Location &location, const std::string &method)
+{
+    const std::vector<std::string> &methods = location.methods;
+
+    return std::find(methods.begin(), methods.end(), method) != methods.end();
+}
+
+// Locations are sorted longest path first, so the first match is the most specific.
 const Location *findLocation(const ServerConfig &server, const std::string &path)
 {
     for (const Location &location : server.locations)

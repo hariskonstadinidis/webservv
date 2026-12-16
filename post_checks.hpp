@@ -21,9 +21,9 @@
 // read. An upload that can never succeed is refused straight away, instead of first
 // receiving (possibly megabytes of) a body that would be thrown away.
 //
+// The location already allows POST: client.cpp answers 405 before calling this.
 // Returns 200 if the body should be read, otherwise the error status to answer with:
 //   403  no location matches the path, or the location has no upload_store
-//   405  the location does not allow POST
 //   411  the request has neither Content-Length nor Transfer-Encoding: chunked,
 //        so there is no way to know how long the body is
 int checkPost(const Request &request, const Location *location);

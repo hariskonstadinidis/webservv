@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Upload</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+    <nav><a href="/">Home</a> <a href="/uploads/">Uploaded files</a></nav>
+    <h1>Upload tests</h1>
+
+    <div class="box">
+        <h3>1. Upload one file (POST multipart, max 10M)</h3>
+        <p>Expected: 201 Created, a text listing where the file was stored.</p>
+        <form action="/uploads/" method="post" enctype="multipart/form-data">
+            <input type="file" name="file">
+            <button type="submit">Upload</button>
+        </form>
+    </div>
+
+    <div class="box">
+        <h3>2. Upload several files at once</h3>
+        <form action="/uploads/" method="post" enctype="multipart/form-data">
+            <input type="file" name="files" multiple>
+            <button type="submit">Upload</button>
+        </form>
+    </div>
+
+    <div class="box">
+        <h3>3. Too large (location limit 1K)</h3>
+        <p>Pick any file over 1 KB. Expected: 413 Content Too Large.</p>
+        <form action="/small-upload/" method="post" enctype="multipart/form-data">
+            <input type="file" name="file">
+            <button type="submit">Upload</button>
+        </form>
+    </div>
+
+    <div class="box">
+        <h3>4. POST where it isn't allowed</h3>
+        <p>Expected: 405 Method Not Allowed (<code>/</code> only allows GET).</p>
+        <form action="/" method="post" enctype="multipart/form-data">
+            <input type="file" name="file">
+            <button type="submit">Upload</button>
+        </form>
+    </div>
+
+    <div class="box">
+        <h3>5. DELETE an uploaded file</h3>
+        <p>A browser form can't send DELETE, so this uses <code>fetch</code>.</p>
+        <input id="del-name" placeholder="file name, e.g. cat.png">
+        <button onclick="del()">Delete</button>
+        <pre id="del-result"></pre>
+    </div>
+
+    <script>
+    function del() {
+        var name = document.getElementById('del-name').value;
+        var out = document.getElementById('del-result');
+        fetch('/uploads/' + encodeURIComponent(name), { method: 'DELETE' })
+            .then(function (r) { return r.text().then(function (t) { out.textContent = r.status + ' ' + r.statusText + '\n' + t; }); })
+            .catch(function (e) { out.textContent = 'request failed: ' + e; });
+    }
+    </script>
+</body>
+</html>

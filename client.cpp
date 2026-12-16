@@ -38,6 +38,51 @@ static bool set_events(int poll_fd, int fd, uint32_t events)
     return true;
 }
 
+// Runs once the headers are in: routes the request (Host picks the server, the path picks
+// the location), then either answers it right away or starts reading the body.
+// Returns failed when the request is answered without its body (status in request.code:
+// a redirect or an error), otherwise the stage the parser reached in the body.
+static ParseStage handleHeaders(Client &client)
+{
+    const std::string hostHeader = client.request.headers.count("host")
+        ? client.request.headers.at("host") : "";
+    client.server = findServer(*client.listener, hostHeader);
+    client.location = findLocation(*client.server, client.request.gpath);
+    client.parser.maxBodySize = client.location ? client.location->maxBodySize
+                                                : client.server->maxBodySize;
+
+    // a redirect answers every method; otherwise the location must allow the method
+    int status = 200;
+    if (client.location && client.location->redirectCode != 0)
+        status = client.location->redirectCode;
+    else if (client.location && !allowsMethod(*client.location, client.request.method))
+        status = 405;
+    else if (client.request.method == "POST")
+        status = checkPost(client.request, client.location);   // post_checks.cpp
+
+    if (status != 200)
+    {
+        client.request.code = status;
+        client.parser.stage = ParseStage::failed;
+        return ParseStage::failed;
+    }
+    startBody(client.request, client.parser);
+    // body bytes may already be in the buffer
+    return parseRequest(client.requestBuffer, client.request, client.parser);
+}
+
+// The response for a request answered before its body was read (stage failed).
+static std::string buildEarlyResponse(const Client &client)
+{
+    int code = client.request.code;
+
+    if (client.location && code == client.location->redirectCode)
+        return buildRedirectResponse(code, client.location->redirectTarget);
+    if (code == 405 && client.location)
+        return buildMethodNotAllowedResponse(*client.location);
+    return buildErrorResponse(code);
+}
+
 int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients)
 {
     Client &client = clients[fd];
@@ -71,43 +116,13 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
         ParseStage stage = parseRequest(client.requestBuffer, client.request, client.parser);
 
         if (stage == ParseStage::headers_done)
-        {
-            // ROUTING: Host picks the server, the path picks the location; the body limit
-            // is the location's (the server's if no location matches).
-            // TODO: answer 405 / redirects here.
-            const std::string hostHeader = client.request.headers.count("host")
-                ? client.request.headers.at("host") : "";
-            client.server = findServer(*client.listener, hostHeader);
-            client.location = findLocation(*client.server, client.request.gpath);
-            client.parser.maxBodySize = client.location ? client.location->maxBodySize: client.server->maxBodySize;
-
-            // POST: refuse an upload that can't succeed before reading its body (post_checks.cpp)
-            int postStatus = 200;
-            if (client.request.method == "POST")
-                postStatus = checkPost(client.request, client.location);
-
-            if (postStatus != 200)
-            {
-                // handled like a parser error: the failed branch below sends the error page
-                client.request.code = postStatus;
-                client.parser.stage = ParseStage::failed;
-                stage = ParseStage::failed;
-            }
-            else
-            {
-                startBody(client.request, client.parser);
-                stage = parseRequest(client.requestBuffer, client.request, client.parser);
-            }
-        }
+            stage = handleHeaders(client);
 
         if (stage == ParseStage::failed)
         {
-            // bad request (status in request.code); the client may still be sending,
-            // so drain after the response
-            if (client.request.code == 405 && client.location)
-                client.responseBuffer = buildMethodNotAllowedResponse(*client.location);
-            else
-                client.responseBuffer = buildErrorResponse(client.request.code);
+            // answered before the whole request was read (error or redirect); the client
+            // may still be sending, so drain after the response
+            client.responseBuffer = buildEarlyResponse(client);
             client.drainAfterSend = true;
         }
         else if (stage == ParseStage::done)
@@ -119,7 +134,7 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
             else if (client.request.method == "GET")
                 client.responseBuffer = handleGet(client.location, client.request);       // get_handler.cpp
             else    // TODO DELETE
-                client.responseBuffer = buildHtmlResponse("sockets-and-epoll.html");
+                client.responseBuffer = buildHtmlResponse("sockets-and-epoll.html"); //TODO get rid of this
 
             // the request is handled: give its memory back now (an upload can be megabytes)
             // instead of when the client is dropped. clear() would keep the memory reserved.

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>webserv test site</title>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="icon" href="/images/logo.svg">
+    <script src="/script.js"></script>
+</head>
+<body>
+    <h1>webserv test site</h1>
+    <p>If this page has blue headings, the CSS loaded. Below the logo it should say
+       <span id="js-status">JavaScript NOT loaded</span>.</p>
+    <img src="/images/logo.svg" alt="logo (SVG failed to load)" width="80">
+
+    <h2>Tests</h2>
+    <table>
+        <tr><th>Link</th><th>What should happen</th></tr>
+        <tr><td><a href="/">/</a></td><td>200: this page, the <code>index</code> of <code>/</code></td></tr>
+        <tr><td><a href="/about.html">/about.html</a></td><td>200: a plain HTML file</td></tr>
+        <tr><td><a href="/docs/">/docs/</a></td><td>200: <code>docs/index.html</code> (index file of a subfolder)</td></tr>
+        <tr><td><a href="/docs">/docs</a></td><td>301 to <code>/docs/</code></td></tr>
+        <tr><td><a href="/docs/page2.html">/docs/page2.html</a></td><td>200: relative links between pages</td></tr>
+        <tr><td><a href="/files/">/files/</a></td><td>200: autoindex listing (no index file, <code>autoindex on</code>)</td></tr>
+        <tr><td><a href="/files/nested/">/files/nested/</a></td><td>200: listing of a subfolder</td></tr>
+        <tr><td><a href="/files/hello%20world.txt">/files/hello world.txt</a></td><td>200: a file name with a space (percent-encoding)</td></tr>
+        <tr><td><a href="/files/data.json">/files/data.json</a></td><td>200: JSON (<code>application/json</code>)</td></tr>
+        <tr><td><a href="/files/notes.txt">/files/notes.txt</a></td><td>200: plain text</td></tr>
+        <tr><td><a href="/files/big.txt">/files/big.txt</a></td><td>200: a ~1 MB file (partial sends)</td></tr>
+        <tr><td><a href="/private/">/private/</a></td><td>403: a folder without index and with autoindex off</td></tr>
+        <tr><td><a href="/does-not-exist.html">/does-not-exist.html</a></td><td>404</td></tr>
+        <tr><td><a href="/post-only/">/post-only/</a></td><td>405: this location only allows POST</td></tr>
+        <tr><td><a href="/old">/old</a></td><td>302 to <code>/about.html</code> (<code>return</code>)</td></tr>
+        <tr><td><a href="/upload.html">/upload.html</a></td><td>Upload forms (POST), and DELETE</td></tr>
+        <tr><td><a href="/uploads/">/uploads/</a></td><td>200: listing of the uploaded files</td></tr>
+        <tr><td><a href="http://127.0.0.1:8081/">127.0.0.1:8081</a></td><td>The second server (another port, another root)</td></tr>
+    </table>
+</body>
+</html>

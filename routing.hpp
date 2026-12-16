@@ -19,3 +19,4 @@
 
 const ServerConfig *findServer(const Listener &listener, const std::string &hostHeader);
 const Location *findLocation(const ServerConfig &server, const std::string &path);
+bool allowsMethod(const Location &location, const std::string &method);

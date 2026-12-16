@@ -18,7 +18,6 @@
 #include "url_encoding.hpp"
 #include "main.hpp"             // buildErrorResponse
 
-#include <algorithm>
 
 // ---------------------------------------------------------------------------
 // responses
@@ -52,13 +51,6 @@ static std::string buildRedirectResponse(const std::string &url)
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
-
-static bool allowsGet(const Location &location)
-{
-    const std::vector<std::string> &methods = location.methods;
-
-    return std::find(methods.begin(), methods.end(), "GET") != methods.end();
-}
 
 // Swaps the location's path in the URL for the location's root:
 //   location "/uploads", root "uploads", URL "/uploads/cat.png" -> "uploads/cat.png"
@@ -126,11 +118,9 @@ std::string handleGet(const Location *location, const Request &request)
     if (location == nullptr)
         return buildErrorResponse(404);
 
-    if (!allowsGet(*location))
-        return buildMethodNotAllowedResponse(*location);
-
-    // A location with `return` (a redirect) has no root. Redirects are part of the
-    // routing that is still to do (see TODO.md); until then there is nothing to serve.
+    // GET is allowed and there is no redirect here: client.cpp answers 405 and
+    // redirects before the request gets this far. A location without root is a
+    // safety net only (the config parser requires root unless there is a `return`).
     if (location->root.empty())
         return buildErrorResponse(404);
 

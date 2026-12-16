@@ -13,24 +13,11 @@
 #include "post_checks.hpp"
 #include "main.hpp"     // buildErrorResponse
 
-#include <algorithm>
-
-// True if "POST" is in the location's `methods` list.
-static bool allowsPost(const Location &location)
-{
-    const std::vector<std::string> &methods = location.methods;
-
-    return std::find(methods.begin(), methods.end(), "POST") != methods.end();
-}
-
 int checkPost(const Request &request, const Location *location)
 {
     // the path is not inside any location block: there is nowhere to store the upload
     if (location == nullptr)
         return 403;
-
-    if (!allowsPost(*location))
-        return 405;
 
     // POST is allowed here, but uploads are switched off (CGI will use POST later)
     if (location->uploadStore.empty())

@@ -33,7 +33,6 @@
 //   - nothing there                       -> 404
 //   - a file that can't be read           -> 403
 //   - no location matches the URL         -> 404
-//   - the location doesn't allow GET      -> 405 with an Allow header
 //
 // `location` is null when no location matched.
 std::string handleGet(const Location *location, const Request &request);

@@ -24,6 +24,11 @@ static std::string statusText(int code)
 {
     switch (code)
     {
+        case 301: return "Moved Permanently";
+        case 302: return "Found";
+        case 303: return "See Other";
+        case 307: return "Temporary Redirect";
+        case 308: return "Permanent Redirect";
         case 400: return "Bad Request";
         case 403: return "Forbidden";
         case 404: return "Not Found";
@@ -51,6 +56,23 @@ std::string buildErrorResponse(int code)
         body = "<html><body><h1>" + status + "</h1></body></html>\n";
 
     return "HTTP/1.1 " + status + "\r\n"
+           "Content-Type: text/html\r\n"
+           "Content-Length: " + std::to_string(body.size()) + "\r\n"
+           "Connection: close\r\n"
+           "\r\n"
+           + body;
+}
+
+// Builds a redirect (`return <code> <target>` in the config): the client is told to
+// request `target` instead. The small body is for clients that don't follow redirects.
+std::string buildRedirectResponse(int code, const std::string &target)
+{
+    std::string status = std::to_string(code) + " " + statusText(code);
+    std::string body = "<html><body><h1>" + status + "</h1>"
+                       "<a href=\"" + target + "\">" + target + "</a></body></html>\n";
+
+    return "HTTP/1.1 " + status + "\r\n"
+           "Location: " + target + "\r\n"
            "Content-Type: text/html\r\n"
            "Content-Length: " + std::to_string(body.size()) + "\r\n"
            "Connection: close\r\n"

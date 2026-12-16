@@ -1,0 +1,2 @@
+This is a plain text file.
+The browser should show it as text, not download it.

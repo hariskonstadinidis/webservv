@@ -32,11 +32,17 @@
 #include "listeners.hpp"
 #include "request_parser.hpp"
 #include "routing.hpp"
+// ---- CGI (added) ----
+#include "cgi.hpp"
+// ---- end CGI ----
 
 struct Client
 {
     Request         request;
     RequestParser   parser;
+    // ---- CGI (added) ----
+    CgiState        cgi;
+    // ---- end CGI ----
     std::string requestBuffer;
     std::string responseBuffer;
     size_t      bytesSent = 0;

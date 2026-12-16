@@ -100,16 +100,28 @@ int main(int argc, char **argv)
             // a failure only affects that one fd/client; the handlers log and clean up themselves
             if (const Listener *listener = findListener(listeners, fd))
                 server(flags, listener, poll_fd, clients);
+            // ---- CGI (added) ----
+            else if (cgiOwner(fd) != -1)            // CGI: event on a script's pipe
+                cgiEvent(fd, poll_fd, clients);
+            // ---- end CGI ----
             else
                 client_(flags, fd, poll_fd, clients);
         }
 
+        // ---- CGI (added) ----
+        checkCgiTimeouts(poll_fd, clients);         // CGI: 504 for scripts that run too long
+        // ---- end CGI ----
         dropTimedOutClients(poll_fd, clients);
     }
 
     std::cout << "shutting down\n";
     for (auto &entry : clients)
+    {                                           // CGI (added): braces, the loop now has two lines
+        // ---- CGI (added) ----
+        stopCgi(entry.second.cgi, poll_fd);     // CGI: kill + reap running scripts
+        // ---- end CGI ----
         close(entry.first);
+    }                                           // CGI (added): closing brace
     clients.clear();
     closeListeners(listeners);
     close(poll_fd);

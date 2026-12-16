@@ -18,6 +18,11 @@
 
 void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients)
 {
+    // ---- CGI (added) ----
+    auto found = clients.find(fd);
+    if (found != clients.end())
+        stopCgi(found->second.cgi, poll_fd);    // CGI: kill the client's script, close its pipes
+    // ---- end CGI ----
     epoll_ctl(poll_fd, EPOLL_CTL_DEL, fd, nullptr);
     close(fd);
     clients.erase(fd);
@@ -83,7 +88,7 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
 
             // POST: refuse an upload that can't succeed before reading its body (post_checks.cpp)
             int postStatus = 200;
-            if (client.request.method == "POST")
+            if (client.request.method == "POST" && !isCgi(client.location, client.request.gpath))   // CGI (added): scripts take POST without upload_store
                 postStatus = checkPost(client.request, client.location);
 
             if (postStatus != 200)
@@ -114,6 +119,10 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
         {
             // TODO response builder: Request + client.server/location in, response string out
             // (replaces the hardcoded path).
+            // ---- CGI (added) ----
+            if (cgiRequest(client, fd, poll_fd, clients))   // CGI: script started (or error queued)
+                return 1;
+            // ---- end CGI ----
             if (client.request.method == "POST")
                 client.responseBuffer = handleUpload(*client.location, client.request);   // upload_handler.cpp
             else if (client.request.method == "GET")

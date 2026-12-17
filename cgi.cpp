@@ -208,12 +208,12 @@ bool tryCgi(Client &client, int clientFd, int poll_fd, std::unordered_map<int, C
                 : access(script.c_str(), R_OK) == -1 ? 403 : 0;             // exists, but the interpreter can't read it
     if (missing)
     {
-        cgiRespond(client, clientFd, buildErrorResponse(missing), poll_fd, clients);  // answer now, nothing was started
+        cgiRespond(client, clientFd, buildErrorResponse(missing, errorPagesFor(client)), poll_fd, clients);  // answer now, nothing was started
         return true;
     }
     if (!startCgi(client.cgi, interp, script, cgiEnv(client.request, script, host, port))
         || !watchCgi(client.cgi, clientFd, poll_fd))
-        cgiRespond(client, clientFd, buildErrorResponse(500), poll_fd, clients);  // also cleans up what was started
+        cgiRespond(client, clientFd, buildErrorResponse(500, errorPagesFor(client)), poll_fd, clients);  // also cleans up what was started
     return true;
 }
 
@@ -237,7 +237,7 @@ void cgiEvent(int fd, int poll_fd, std::unordered_map<int, Client> &clients)
         return;
     }
     std::string response = n == 0 ? cgiResponse(cgi.output) : "";          // EOF: build the response; read error: invalid
-    cgiRespond(it->second, it->first, response.empty() ? buildErrorResponse(502) : response, poll_fd, clients);
+    cgiRespond(it->second, it->first, response.empty() ? buildErrorResponse(502, errorPagesFor(it->second)) : response, poll_fd, clients);
 }
 
 void checkCgiTimeouts(int poll_fd, std::unordered_map<int, Client> &clients)
@@ -248,7 +248,7 @@ void checkCgiTimeouts(int poll_fd, std::unordered_map<int, Client> &clients)
         if (entry.second.cgi.pid != -1 && now - entry.second.cgi.start > CGI_TIMEOUT)
             expired.push_back(entry.first);
     for (int fd : expired)
-        cgiRespond(clients[fd], fd, buildErrorResponse(504), poll_fd, clients);  // kills the script, answers 504
+        cgiRespond(clients[fd], fd, buildErrorResponse(504, errorPagesFor(clients[fd])), poll_fd, clients);  // kills the script, answers 504
 }
 
 // ---- glue to the routing (client.cpp): the location was already chosen at headers_done ----

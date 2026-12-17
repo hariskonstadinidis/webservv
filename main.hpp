@@ -87,6 +87,7 @@ void touch(Client &client);
 void dropTimedOutClients(int poll_fd, std::unordered_map<int, Client> &clients);
 
 std::string buildHtmlResponse(const std::string &path);
-std::string buildErrorResponse(int code);
+std::string buildErrorResponse(int code, const ErrorPages &pages);
+const ErrorPages &errorPagesFor(const Client &client);
 std::string buildRedirectResponse(int code, const std::string &target);
 SendResult  sendResponse(int fd, Client &client);

@@ -22,6 +22,8 @@ bool parseErrorPage(const Token &name, const std::vector<std::string> &args,
             return fail(name.line, "invalid error code '" + args[i] + "'");
         pages[static_cast<int>(code)] = args.back();
     }
+    if (access(args.back().c_str(), R_OK) == -1)
+        return fail(name.line, "cannot read error page '" + args.back() + "'");
     return true;
 }
 

@@ -86,7 +86,7 @@ static std::string buildEarlyResponse(const Client &client)
         return buildRedirectResponse(code, client.location->redirectTarget);
     if (code == 405 && client.location)
         return buildMethodNotAllowedResponse(*client.location);
-    return buildErrorResponse(code);
+    return buildErrorResponse(code, errorPagesFor(client));
 }
 
 int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients)
@@ -140,11 +140,11 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
                 return 1;
             // ---- end CGI ----
             if (client.request.method == "POST")
-                client.responseBuffer = handleUpload(*client.location, client.request);   // upload_handler.cpp
+                client.responseBuffer = handleUpload(*client.location, client.request, errorPagesFor(client));
             else if (client.request.method == "GET")
-                client.responseBuffer = handleGet(client.location, client.request);       // get_handler.cpp
+                client.responseBuffer = handleGet(client.location, client.request, errorPagesFor(client));
             else
-                client.responseBuffer = handleDelete(client.location, client.request);    // delete_handler.cpp
+                client.responseBuffer = handleDelete(client.location, client.request, errorPagesFor(client));
 
             // the request is handled: give its memory back now (an upload can be megabytes)
             // instead of when the client is dropped. clear() would keep the memory reserved.

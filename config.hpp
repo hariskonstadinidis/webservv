@@ -12,6 +12,8 @@
 // Parsed configuration (what the rest of the server works with)
 // ---------------------------------------------------------------------------
 
+using ErrorPages = std::map<int, std::string>;
+
 // One `location <path> { ... }` block: the rules for every URL starting with `path`.
 struct Location
 {

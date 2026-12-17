@@ -31,4 +31,4 @@
 // written.
 // checkPost() must have accepted the request first (it makes sure that POST is
 // allowed and that location.uploadStore is set).
-std::string handleUpload(const Location &location, const Request &request);
+std::string handleUpload(const Location &location, const Request &request, const ErrorPages &pages);

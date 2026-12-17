@@ -24,20 +24,20 @@ static std::string pathOnDisk(const Location &location, const std::string &urlPa
     return location.root + rest;
 }
 
-std::string handleDelete(const Location *location, const Request &request)
+std::string handleDelete(const Location *location, const Request &request, const ErrorPages &pages)
 {
     if (location == nullptr || location->root.empty())
-        return buildErrorResponse(404);
+        return buildErrorResponse(404, pages);
 
     std::string path = pathOnDisk(*location, request.gpath);
 
     if (!isRegularFile(path) && !isDirectory(path))
-        return buildErrorResponse(404);
+        return buildErrorResponse(404, pages);
     if (isDirectory(path))
-        return buildErrorResponse(403);
+        return buildErrorResponse(403, pages);
 
     if (std::remove(path.c_str()) != 0)
-        return buildErrorResponse(403);
+        return buildErrorResponse(403, pages);
 
     // 204 No Content: success, and by definition the response has no body
     return "HTTP/1.1 204 No Content\r\n"

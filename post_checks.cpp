@@ -46,7 +46,7 @@ std::string buildMethodNotAllowedResponse(const Location &location)
 
     // Start from the normal 405 error response and add the Allow header right after
     // its first line (the status line "HTTP/1.1 405 Method Not Allowed\r\n").
-    std::string response = buildErrorResponse(405);
+    std::string response = buildErrorResponse(405, location.errorPages);
     size_t endOfStatusLine = response.find("\r\n") + 2;
     response.insert(endOfStatusLine, "Allow: " + allowedMethods + "\r\n");
     return response;

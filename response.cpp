@@ -50,12 +50,30 @@ static std::string statusText(int code)
 // Builds a full error response for `code`. Uses errors/<code>.html when it
 // exists, otherwise falls back to a generated page so an error can never fail
 // because its page is missing.
-std::string buildErrorResponse(int code)
+const ErrorPages &errorPagesFor(const Client &client)
+{
+    static const ErrorPages none;
+
+    if (client.location)
+        return client.location->errorPages;
+    if (client.server)
+        return client.server->errorPages;
+    if (client.listener && !client.listener->servers.empty())
+        return client.listener->servers[0]->errorPages;
+    return none;
+}
+
+std::string buildErrorResponse(int code, const ErrorPages &pages)
 {
     std::string reason = statusText(code);
     std::string status = std::to_string(code) + " " + reason;
-    std::string body = readFile("errors/" + std::to_string(code) + ".html");
+    std::string body;
 
+    ErrorPages::const_iterator page = pages.find(code);
+    if (page != pages.end())
+        body = readFile(page->second);
+    if (body.empty())
+        body = readFile("errors/" + std::to_string(code) + ".html");
     if (body.empty())
         body = "<html><body><h1>" + status + "</h1></body></html>\n";
 

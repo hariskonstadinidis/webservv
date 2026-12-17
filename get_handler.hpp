@@ -35,4 +35,4 @@
 //   - no location matches the URL         -> 404
 //
 // `location` is null when no location matched.
-std::string handleGet(const Location *location, const Request &request);
+std::string handleGet(const Location *location, const Request &request, const ErrorPages &pages);

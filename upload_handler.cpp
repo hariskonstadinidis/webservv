@@ -86,17 +86,17 @@ static std::string buildCreatedResponse(const Location &location,
            + body;
 }
 
-std::string handleUpload(const Location &location, const Request &request)
+std::string handleUpload(const Location &location, const Request &request, const ErrorPages &pages)
 {
     if (!isDirectory(location.uploadStore))
     {
         std::cerr << "upload_store is not a directory: " << location.uploadStore << "\n";
-        return buildErrorResponse(500);
+        return buildErrorResponse(500, pages);
     }
 
     std::vector<UploadedFile> files;
     if (!collectFiles(location, request, files))
-        return buildErrorResponse(400);
+        return buildErrorResponse(400, pages);
 
     // Check every name before storing anything, so a bad name in the middle of a
     // form does not leave half of the form stored.
@@ -104,7 +104,7 @@ std::string handleUpload(const Location &location, const Request &request)
     {
         file.fileName = safeFileName(file.fileName);
         if (file.fileName.empty())
-            return buildErrorResponse(400);
+            return buildErrorResponse(400, pages);
     }
 
     std::vector<std::string> savedNames;
@@ -115,7 +115,7 @@ std::string handleUpload(const Location &location, const Request &request)
         {
             std::cerr << "could not store upload " << file.fileName << " in "
                       << location.uploadStore << "\n";
-            return buildErrorResponse(500);
+            return buildErrorResponse(500, pages);
         }
         savedNames.push_back(savedName);
     }

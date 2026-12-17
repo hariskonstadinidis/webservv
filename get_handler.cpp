@@ -67,18 +67,18 @@ static std::string pathOnDisk(const Location &location, const std::string &urlPa
 }
 
 // 200 with the contents of a file, or 403 if it exists but can't be read.
-static std::string serveFile(const std::string &path)
+static std::string serveFile(const std::string &path, const ErrorPages &pages)
 {
     std::string content;
 
     if (!readWholeFile(path, content))
-        return buildErrorResponse(403);
+        return buildErrorResponse(403, pages);
     return buildOkResponse(contentTypeFor(path), content);
 }
 
 // A URL that points at a directory: see the list in get_handler.hpp.
 static std::string serveDirectory(const Location &location, const Request &request,
-    const std::string &directoryPath)
+    const std::string &directoryPath, const ErrorPages &pages)
 {
     // "/uploads" -> "/uploads/". Without the '/', a link "cat.png" in the page would
     // be resolved by the browser as "/cat.png" instead of "/uploads/cat.png".
@@ -94,41 +94,41 @@ static std::string serveDirectory(const Location &location, const Request &reque
     {
         std::string indexPath = directoryPath + "/" + location.index;
         if (isRegularFile(indexPath))
-            return serveFile(indexPath);
+            return serveFile(indexPath, pages);
     }
 
     if (location.autoindex)
     {
         std::string html;
         if (!buildDirectoryListing(directoryPath, request.gpath, html))
-            return buildErrorResponse(403);
+            return buildErrorResponse(403, pages);
         return buildOkResponse("text/html", html);
     }
 
     // no index file and no listing allowed: the directory exists, but can't be shown
-    return buildErrorResponse(403);
+    return buildErrorResponse(403, pages);
 }
 
 // ---------------------------------------------------------------------------
 // GET
 // ---------------------------------------------------------------------------
 
-std::string handleGet(const Location *location, const Request &request)
+std::string handleGet(const Location *location, const Request &request, const ErrorPages &pages)
 {
     if (location == nullptr)
-        return buildErrorResponse(404);
+        return buildErrorResponse(404, pages);
 
     // GET is allowed and there is no redirect here: client.cpp answers 405 and
     // redirects before the request gets this far. A location without root is a
     // safety net only (the config parser requires root unless there is a `return`).
     if (location->root.empty())
-        return buildErrorResponse(404);
+        return buildErrorResponse(404, pages);
 
     std::string path = pathOnDisk(*location, request.gpath);
 
     if (isDirectory(path))
-        return serveDirectory(*location, request, path);
+        return serveDirectory(*location, request, path, pages);
     if (isRegularFile(path))
-        return serveFile(path);
-    return buildErrorResponse(404);
+        return serveFile(path, pages);
+    return buildErrorResponse(404, pages);
 }

@@ -16,4 +16,4 @@
 #include "config.hpp"
 #include "request_parser.hpp"
 
-std::string handleDelete(const Location *location, const Request &request);
+std::string handleDelete(const Location *location, const Request &request, const ErrorPages &pages);

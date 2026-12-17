@@ -13,7 +13,7 @@
 #include "delete_handler.hpp"
 #include "file_utils.hpp"
 #include "main.hpp"             // buildErrorResponse
-#include <unistd.h>                // unlink
+#include <cstdio>
 
 static std::string pathOnDisk(const Location &location, const std::string &urlPath)
 {
@@ -36,10 +36,7 @@ std::string handleDelete(const Location *location, const Request &request)
     if (isDirectory(path))
         return buildErrorResponse(403);
 
-    // unlink() is not on the subject's allowed-function list; its use here was
-    // approved explicitly (confirm with staff). A failure after the checks above
-    // means the file could not be removed (e.g. no write permission on the directory).
-    if (unlink(path.c_str()) != 0)
+    if (std::remove(path.c_str()) != 0)
         return buildErrorResponse(403);
 
     // 204 No Content: success, and by definition the response has no body

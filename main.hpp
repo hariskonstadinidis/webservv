@@ -27,6 +27,7 @@
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 #include <chrono>
 #include "config.hpp"
 #include "listeners.hpp"
@@ -79,6 +80,8 @@ enum class ReadResult
 int server(uint32_t flags, const Listener *listener, int poll_fd, std::unordered_map<int, Client> &clients);
 int client_(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients);
 void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients);
+
+extern std::unordered_set<int> g_closedThisRound;
 
 ReadResult  readRequest(int fd, Client &client);
 bool        drainInput(int fd, Client &client);

@@ -17,6 +17,8 @@
 #include "delete_handler.hpp"
 
 
+std::unordered_set<int> g_closedThisRound;
+
 void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients)
 {
     // ---- CGI (added) ----
@@ -26,6 +28,7 @@ void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients)
     // ---- end CGI ----
     epoll_ctl(poll_fd, EPOLL_CTL_DEL, fd, nullptr);
     close(fd);
+    g_closedThisRound.insert(fd);
     clients.erase(fd);
 }
 
@@ -91,7 +94,10 @@ static std::string buildEarlyResponse(const Client &client)
 
 int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients)
 {
-    Client &client = clients[fd];
+    auto found = clients.find(fd);
+    if (found == clients.end())
+        return 1;
+    Client &client = found->second;
 
     if (flags & (EPOLLERR | EPOLLHUP))
     {

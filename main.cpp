@@ -92,10 +92,13 @@ int main(int argc, char **argv)
             break;
         }
 
+        g_closedThisRound.clear();
         for (int i = 0; i < ready; i++)
         {
             int fd = events[i].data.fd;
             uint32_t flags = events[i].events;
+            if (g_closedThisRound.count(fd))
+                continue;
 
             // a failure only affects that one fd/client; the handlers log and clean up themselves
             try

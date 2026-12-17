@@ -104,6 +104,7 @@ static void closePipe(int &fd, int poll_fd)
     epoll_ctl(poll_fd, EPOLL_CTL_DEL, fd, nullptr);                         // explicit: close() only does it when no copy exists
     g_pipeOwner.erase(fd);                                                  // the fd number can be reused right after close
     close(fd);
+    g_closedThisRound.insert(fd);
     fd = -1;                                                                // by reference, so the CgiState field changes
 }
 

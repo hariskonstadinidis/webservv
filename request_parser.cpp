@@ -367,6 +367,7 @@ static bool parseBody(const std::string &buffer, Request &request, RequestParser
 
 // Longest chunk size line accepted ("<hex size>[;extensions]"); real ones are a few bytes.
 static const size_t MAX_CHUNK_LINE = 1024;
+static const size_t MAX_TRAILER_SIZE = 8192;
 
 // Converts a chunk size line to a number: hex digits, optionally followed by
 // ";extensions" (ignored). Returns false if it is not valid hex or does not fit in size_t.
@@ -468,6 +469,12 @@ static bool parseChunkTrailer(const std::string &buffer, Request &request, Reque
         return false;
     }
 
+    parser.trailerSize += end - parser.offset + 2;
+    if (parser.trailerSize > MAX_TRAILER_SIZE)
+    {
+        fail(request, parser, 431);
+        return true;
+    }
     if (end == parser.offset)               // the final empty line
         parser.stage = ParseStage::done;
     parser.offset = end + 2;                // a trailer line is skipped, not stored

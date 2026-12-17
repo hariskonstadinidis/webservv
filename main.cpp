@@ -75,14 +75,16 @@ int main(int argc, char **argv)
     }
 
     //CREATE THE EVENT ARRAY TO STORE THE EVENTS EPOLL RETURNS
-    epoll_event events[10]{};
+    const int MAX_EVENTS = 1024;
+    static epoll_event events[MAX_EVENTS];
     std::unordered_map<int, Client> clients;
     int exit_code = 0;
+    std::chrono::steady_clock::time_point lastScan = std::chrono::steady_clock::now();
 
     while (!g_stop)
     {
         // 1s timeout: only a wake-up to re-check g_stop (a signal also interrupts it with EINTR)
-        int ready = epoll_wait(poll_fd, events, 10, 1000);
+        int ready = epoll_wait(poll_fd, events, MAX_EVENTS, 1000);
         if (ready == -1)
         {
             if (errno == EINTR)
@@ -121,6 +123,9 @@ int main(int argc, char **argv)
             }
         }
 
+        if (std::chrono::steady_clock::now() - lastScan < std::chrono::seconds(1))
+            continue;
+        lastScan = std::chrono::steady_clock::now();
         // ---- CGI (added) ----
         checkCgiTimeouts(poll_fd, clients);         // CGI: 504 for scripts that run too long
         // ---- end CGI ----

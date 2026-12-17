@@ -183,6 +183,7 @@ bool Parser::parseLocation(Location &location, bool &hasBodySize)
 bool Parser::checkConflicts(const std::vector<ServerConfig> &servers) const
 {
     std::set<std::string> taken;
+    std::map<int, std::string> hostOnPort;
     for (size_t i = 0; i < servers.size(); i++)
     {
         std::vector<std::string> names = servers[i].serverNames;
@@ -190,6 +191,12 @@ bool Parser::checkConflicts(const std::vector<ServerConfig> &servers) const
             names.push_back("");
         for (const auto &listen : servers[i].listens)
         {
+            auto other = hostOnPort.find(listen.second);
+            if (other != hostOnPort.end() && other->second != listen.first
+                && (other->second == "0.0.0.0" || listen.first == "0.0.0.0"))
+                return fail(_serverLines[i], "port " + std::to_string(listen.second)
+                    + " is used both on all addresses and on a specific address");
+            hostOnPort[listen.second] = listen.first;
             for (const std::string &name : names)
             {
                 std::string key = listen.first + ":" + std::to_string(listen.second) + " " + name;

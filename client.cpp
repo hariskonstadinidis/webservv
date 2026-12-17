@@ -14,6 +14,7 @@
 #include "post_checks.hpp"
 #include "upload_handler.hpp"
 #include "get_handler.hpp"
+#include "delete_handler.hpp"
 
 
 void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients)
@@ -142,8 +143,8 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
                 client.responseBuffer = handleUpload(*client.location, client.request);   // upload_handler.cpp
             else if (client.request.method == "GET")
                 client.responseBuffer = handleGet(client.location, client.request);       // get_handler.cpp
-            else    // TODO DELETE
-                client.responseBuffer = buildHtmlResponse("sockets-and-epoll.html"); //TODO get rid of this
+            else
+                client.responseBuffer = handleDelete(client.location, client.request);    // delete_handler.cpp
 
             // the request is handled: give its memory back now (an upload can be megabytes)
             // instead of when the client is dropped. clear() would keep the memory reserved.

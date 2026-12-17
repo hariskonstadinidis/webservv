@@ -98,14 +98,24 @@ int main(int argc, char **argv)
             uint32_t flags = events[i].events;
 
             // a failure only affects that one fd/client; the handlers log and clean up themselves
-            if (const Listener *listener = findListener(listeners, fd))
-                server(flags, listener, poll_fd, clients);
-            // ---- CGI (added) ----
-            else if (cgiOwner(fd) != -1)            // CGI: event on a script's pipe
-                cgiEvent(fd, poll_fd, clients);
-            // ---- end CGI ----
-            else
-                client_(flags, fd, poll_fd, clients);
+            try
+            {
+                if (const Listener *listener = findListener(listeners, fd))
+                    server(flags, listener, poll_fd, clients);
+                // ---- CGI (added) ----
+                else if (cgiOwner(fd) != -1)            // CGI: event on a script's pipe
+                    cgiEvent(fd, poll_fd, clients);
+                // ---- end CGI ----
+                else
+                    client_(flags, fd, poll_fd, clients);
+            }
+            catch (const std::exception &error)
+            {
+                std::cerr << "dropping client after error: " << error.what() << "\n";
+                int victim = cgiOwner(fd) != -1 ? cgiOwner(fd) : fd;
+                if (clients.count(victim))
+                    drop_client(poll_fd, victim, clients);
+            }
         }
 
         // ---- CGI (added) ----

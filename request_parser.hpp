@@ -63,3 +63,5 @@ ParseStage parseRequest(const std::string &buffer, Request &request, RequestPars
 // (or straight to done when there is none). Call parseRequest again afterwards, since
 // body bytes may already be in the buffer.
 void startBody(Request &request, RequestParser &parser);
+
+void discardParsed(std::string &buffer, RequestParser &parser);

@@ -517,7 +517,8 @@ static bool headerSectionTooLarge(const std::string &buffer)
 
 ParseStage parseRequest(const std::string &buffer, Request &request, RequestParser &parser)
 {
-    if (headerSectionTooLarge(buffer))
+    bool inHeaders = parser.stage == ParseStage::request_line || parser.stage == ParseStage::request_header;
+    if (inHeaders && headerSectionTooLarge(buffer))
     {
         fail(request, parser, 431);
         return parser.stage;
@@ -546,4 +547,15 @@ ParseStage parseRequest(const std::string &buffer, Request &request, RequestPars
             return parser.stage;
     }
     return parser.stage;                    // done or failed
+}
+
+void discardParsed(std::string &buffer, RequestParser &parser)
+{
+    bool inBody = parser.stage == ParseStage::request_body || parser.stage == ParseStage::chunk_size
+        || parser.stage == ParseStage::chunk_data || parser.stage == ParseStage::chunk_trailer;
+
+    if (!inBody || parser.offset == 0)
+        return;
+    buffer.erase(0, parser.offset);
+    parser.offset = 0;
 }

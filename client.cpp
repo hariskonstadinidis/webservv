@@ -123,6 +123,7 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
 
         if (stage == ParseStage::headers_done)
             stage = handleHeaders(client);
+        discardParsed(client.requestBuffer, client.parser);
 
         if (stage == ParseStage::failed)
         {

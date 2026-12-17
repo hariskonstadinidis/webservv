@@ -60,7 +60,13 @@ bool allowsMethod(const Location &location, const std::string &method)
 const Location *findLocation(const ServerConfig &server, const std::string &path)
 {
     for (const Location &location : server.locations)
-        if (path.compare(0, location.path.size(), location.path) == 0)
+    {
+        const std::string &prefix = location.path;
+
+        if (path.compare(0, prefix.size(), prefix) != 0)
+            continue;
+        if (path.size() == prefix.size() || prefix.back() == '/' || path[prefix.size()] == '/')
             return &location;
+    }
     return nullptr;
 }

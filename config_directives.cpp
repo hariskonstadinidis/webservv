@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "file_utils.hpp"
 
 #include <algorithm>
 #include <unistd.h>
@@ -22,7 +23,7 @@ bool parseErrorPage(const Token &name, const std::vector<std::string> &args,
             return fail(name.line, "invalid error code '" + args[i] + "'");
         pages[static_cast<int>(code)] = args.back();
     }
-    if (access(args.back().c_str(), R_OK) == -1)
+    if (!isRegularFile(args.back()) || access(args.back().c_str(), R_OK) == -1)
         return fail(name.line, "cannot read error page '" + args.back() + "'");
     return true;
 }
@@ -127,7 +128,7 @@ bool parseCgi(const Token &name, const std::vector<std::string> &args,
         return fail(name.line, "cgi extension must look like '.php', got '" + extension + "'");
     if (cgi.count(extension))
         return fail(name.line, "duplicate cgi extension '" + extension + "'");
-    if (access(args[1].c_str(), X_OK) != 0)
+    if (!isRegularFile(args[1]) || access(args[1].c_str(), X_OK) != 0)
         return fail(name.line, "cgi interpreter '" + args[1] + "' is not executable");
     cgi[extension] = args[1];
     return true;

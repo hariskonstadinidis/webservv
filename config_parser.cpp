@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "file_utils.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -148,7 +149,11 @@ bool Parser::parseLocation(Location &location, bool &hasBodySize)
         else if (name.text == "index")
             ok = parseSingleValue(name, args, seen, location.index);
         else if (name.text == "upload_store")
+        {
             ok = parseSingleValue(name, args, seen, location.uploadStore);
+            if (ok && !isDirectory(location.uploadStore))
+                ok = fail(name.line, "upload_store '" + location.uploadStore + "' is not a directory");
+        }
         else if (name.text == "methods")
             ok = parseMethods(name, args, seen, location.methods);
         else if (name.text == "autoindex")

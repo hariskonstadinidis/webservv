@@ -21,6 +21,7 @@
 
 // Name used for a raw upload when the URL does not name the file.
 static const std::string DEFAULT_FILE_NAME = "upload";
+static const size_t MAX_FILES_PER_UPLOAD = 20;
 
 // Returns the value of a request header (names are stored lowercase), or "".
 static std::string headerValue(const Request &request, const std::string &name)
@@ -97,6 +98,8 @@ std::string handleUpload(const Location &location, const Request &request, const
     std::vector<UploadedFile> files;
     if (!collectFiles(location, request, files))
         return buildErrorResponse(400, pages);
+    if (files.size() > MAX_FILES_PER_UPLOAD)
+        return buildErrorResponse(413, pages);
 
     // Check every name before storing anything, so a bad name in the middle of a
     // form does not leave half of the form stored.

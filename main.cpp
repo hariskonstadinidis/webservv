@@ -126,6 +126,13 @@ int main(int argc, char **argv)
         if (std::chrono::steady_clock::now() - lastScan < std::chrono::seconds(1))
             continue;
         lastScan = std::chrono::steady_clock::now();
+        for (const Listener &listener : listeners)
+        {
+            epoll_event resumed{};
+            resumed.events = EPOLLIN;
+            resumed.data.fd = listener.fd;
+            epoll_ctl(poll_fd, EPOLL_CTL_MOD, listener.fd, &resumed);
+        }
         // ---- CGI (added) ----
         checkCgiTimeouts(poll_fd, clients);         // CGI: 504 for scripts that run too long
         // ---- end CGI ----

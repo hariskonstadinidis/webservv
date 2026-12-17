@@ -27,6 +27,12 @@ int server(uint32_t flags, const Listener *listener, int poll_fd, std::unordered
         if (client_fd == -1)
         {
             std::cerr << "accept failed: " << strerror(errno) << "\n";
+            if (errno == EMFILE || errno == ENFILE)
+            {
+                epoll_event paused{};
+                paused.data.fd = listener->fd;
+                epoll_ctl(poll_fd, EPOLL_CTL_MOD, listener->fd, &paused);
+            }
             return 0;
         }
         if (!setupFd(client_fd))

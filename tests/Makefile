@@ -17,7 +17,7 @@ CGI_NAME = cgi_tests
 CGI_OBJS = $(BUILD_DIR)/test_main.o $(BUILD_DIR)/test_cgi.o \
 	$(addprefix $(BUILD_DIR)/, cgi.o client.o request.o response.o timeout.o listeners.o request_parser.o \
 	routing.o post_checks.o multipart_parser.o upload_storage.o upload_handler.o \
-	file_utils.o mime_types.o url_encoding.o directory_listing.o get_handler.o)
+	file_utils.o mime_types.o url_encoding.o directory_listing.o get_handler.o delete_handler.o)
 # ---- end CGI ----
 DEPS = $(OBJS:.o=.d)
 # ---- CGI (added) ----

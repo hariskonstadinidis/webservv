@@ -5,6 +5,8 @@
 #include "post_checks.hpp"          // buildMethodNotAllowedResponse (405 + Allow header)
 
 static const std::chrono::seconds CGI_TIMEOUT(5);   // a script may run at most 5 seconds, then the client gets 504
+static const int MAX_RUNNING_CGI = 64;
+static int g_runningCgi = 0;
 static std::unordered_map<int, int> g_pipeOwner;     // pipe fd -> client fd, so a pipe event reaches the right client
 
 // interpreter for the path's extension in this location (".py" -> "/usr/bin/python3"), or "" when it is not CGI
@@ -91,6 +93,8 @@ static bool startCgi(CgiState &cgi, const std::string &interp, const std::string
     cgi.inFd = in[1];                                                       // keep our write end (script's stdin)
     cgi.outFd = out[0];                                                     // keep our read end (script's stdout)
     cgi.start = std::chrono::steady_clock::now();                           // timeout counts from here
+    if (cgi.pid > 0)
+        g_runningCgi++;
     return cgi.pid != -1;                                                   // fork failed: fds are stored so stopCgi closes them
 }
 
@@ -139,6 +143,7 @@ void stopCgi(CgiState &cgi, int poll_fd)
     {
         kill(cgi.pid, SIGKILL);                                             // stops even an infinite loop; no-op on a finished child
         waitpid(cgi.pid, nullptr, 0);                                       // reap it so no zombie stays behind (microseconds)
+        g_runningCgi--;
     }
     cgi = CgiState();                                                       // back to "not in use", a second call does nothing
 }
@@ -209,6 +214,11 @@ bool tryCgi(Client &client, int clientFd, int poll_fd, std::unordered_map<int, C
     if (missing)
     {
         cgiRespond(client, clientFd, buildErrorResponse(missing, errorPagesFor(client)), poll_fd, clients);  // answer now, nothing was started
+        return true;
+    }
+    if (g_runningCgi >= MAX_RUNNING_CGI)
+    {
+        cgiRespond(client, clientFd, buildErrorResponse(503, errorPagesFor(client)), poll_fd, clients);
         return true;
     }
     if (!startCgi(client.cgi, interp, script, cgiEnv(client.request, script, host, port))

@@ -61,6 +61,13 @@ bool Parser::parseServer(ServerConfig &server, int serverLine)
         return fail(serverLine, "server block has no 'listen'");
     if (server.locations.empty())
         return fail(serverLine, "server block has no 'location'");
+    for (const Location &script : server.locations)
+        for (const Location &upload : server.locations)
+            if (!script.cgi.empty() && !upload.uploadStore.empty()
+                && (upload.uploadStore == script.root
+                    || upload.uploadStore.compare(0, script.root.size() + 1, script.root + "/") == 0))
+                return fail(serverLine, "location '" + upload.path
+                    + "' stores uploads where location '" + script.path + "' runs CGI scripts");
     finishServer(server, locationHasBodySize);
     return true;
 }

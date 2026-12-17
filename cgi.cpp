@@ -69,7 +69,7 @@ static void cgiChild(int in, int out, const std::string &interp, const std::stri
         std::exit(1);                                                       // never return into the server code
     size_t slash = script.rfind('/');                                       // split "cgi-bin/test.py"
     std::string dir = slash == std::string::npos ? "." : script.substr(0, slash + 1);  // "cgi-bin/" (or "." without '/')
-    std::string file = script.substr(slash + 1);                            // "test.py" (npos + 1 wraps to 0: whole string)
+    std::string file = "./" + script.substr(slash + 1);
     char *argv[] = { const_cast<char *>(interp.c_str()), const_cast<char *>(file.c_str()), nullptr };  // "python3 test.py"
     signal(SIGPIPE, SIG_DFL);                                               // the server ignores SIGPIPE; ignoring survives execve
     if (chdir(dir.c_str()) == -1)                                           // run next to the script (relative paths work)

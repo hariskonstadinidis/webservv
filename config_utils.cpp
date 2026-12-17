@@ -212,12 +212,12 @@ bool Parser::readArgs(const Token &name, std::vector<std::string> &args)
     while (true)
     {
         if (atEnd())
-            return fail(lastLine(), "missing ';' after '" + name.text + "'");
+            return fail(name.line, "missing ';' after '" + name.text + "'");
         const Token &t = next();
         if (t.text == ";")
             return true;
         if (t.text == "{" || t.text == "}")
-            return fail(t.line, "missing ';' after '" + name.text + "'");
+            return fail(name.line, "missing ';' after '" + name.text + "'");
         args.push_back(t.text);
     }
 }

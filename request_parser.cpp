@@ -193,6 +193,10 @@ static bool parseRequestLine(const std::string &buffer, Request &request, Reques
         return true;
     }
 
+    size_t doubled;
+    while ((doubled = path.find("//")) != std::string::npos)
+        path.erase(doubled, 1);
+
     request.method = method;
     request.gpath = path;
     if (question == std::string::npos)
@@ -455,7 +459,8 @@ static bool parseChunkSize(const std::string &buffer, Request &request, RequestP
 // Returns true if it made progress, false if it needs more bytes.
 static bool parseChunkData(const std::string &buffer, Request &request, RequestParser &parser)
 {
-    if (buffer.size() - parser.offset < parser.chunkSize + 2)
+    size_t available = buffer.size() - parser.offset;
+    if (available < 2 || available - 2 < parser.chunkSize)
         return false;
 
     if (buffer.compare(parser.offset + parser.chunkSize, 2, "\r\n") != 0)

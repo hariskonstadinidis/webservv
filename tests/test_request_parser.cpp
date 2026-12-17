@@ -393,7 +393,7 @@ TEST_CASE("percent-decoding: '+' is not a space in a path")
 TEST_CASE("percent-decoding: an encoded '/' becomes a real '/'")
 {
     CHECK(parse(get("/a%2Fb")).request.gpath == "/a/b");
-    CHECK(parse(get("/a%2F%2Fb")).request.gpath == "/a//b");     // and is not merged
+    CHECK(parse(get("/a%2F%2Fb")).request.gpath == "/a/b");
 }
 
 TEST_CASE("percent-decoding: a decoded result is decoded only once")
@@ -466,12 +466,13 @@ TEST_CASE("path safety: names that only contain dots are normal names")
     CHECK(parse(get("/a/.b/..c/")).request.gpath == "/a/.b/..c/");
 }
 
-TEST_CASE("path safety: '.', '//' and trailing slashes are left as sent")
+TEST_CASE("path safety: '.' and trailing slashes are left as sent, '//' is merged")
 {
     CHECK(parse(get("/./a")).request.gpath == "/./a");
-    CHECK(parse(get("//double//slashes")).request.gpath == "//double//slashes");
+    CHECK(parse(get("//double//slashes")).request.gpath == "/double/slashes");
+    CHECK(parse(get("///triple")).request.gpath == "/triple");
     CHECK(parse(get("/a/b/")).request.gpath == "/a/b/");
-    CHECK(parse(get("/a%2F%2Fb")).request.gpath == "/a//b");
+    CHECK(parse(get("/a%2F%2Fb")).request.gpath == "/a/b");
 }
 
 TEST_CASE("path safety: '..' in the query is left alone")

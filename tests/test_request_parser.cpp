@@ -311,10 +311,11 @@ TEST_CASE("request line: an unfinished line waits for more bytes")
     CHECK_WAITS("PUT / HTTP/2.0");      // even a bad line is only judged once it is complete
 }
 
-TEST_CASE("request line: bare \\n is not a line end, so the parser keeps waiting")
+TEST_CASE("request line: bare \\n is refused with 400")
 {
-    // current behavior: only "\r\n" ends a line; such a request ends in a timeout or 431
-    CHECK_WAITS("GET / HTTP/1.1\nHost: x\n\n");
+    CHECK_FAILS("GET / HTTP/1.1\nHost: x\n\n", 400);
+    CHECK_FAILS("GET / HTTP/1.1\r\nHost: x\n\r\n", 400);
+    CHECK_FAILS("GET / HTTP/1.1\r\nHost: x\r\n\n", 400);
 }
 
 // ---------------------------------------------------------------------------

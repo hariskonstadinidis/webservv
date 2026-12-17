@@ -145,8 +145,20 @@ static bool hasDotDotSegment(const std::string &path)
     return false;
 }
 
+static bool hasBareLf(const std::string &buffer, size_t offset)
+{
+    size_t lf = buffer.find('\n', offset);
+
+    return lf != std::string::npos && (lf == offset || buffer[lf - 1] != '\r');
+}
+
 static bool parseRequestLine(const std::string &buffer, Request &request, RequestParser &parser)
 {
+    if (hasBareLf(buffer, parser.offset))
+    {
+        fail(request, parser, 400);
+        return true;
+    }
     size_t end = buffer.find("\r\n", parser.offset);
 
     if (end == std::string::npos)
@@ -293,6 +305,11 @@ static int finishHeaders(const Request &request, RequestParser &parser)
 // false if it needs more bytes.
 static bool parseHeaderLine(const std::string &buffer, Request &request, RequestParser &parser)
 {
+    if (hasBareLf(buffer, parser.offset))
+    {
+        fail(request, parser, 400);
+        return true;
+    }
     size_t end = buffer.find("\r\n", parser.offset);
 
     if (end == std::string::npos)   // line not finished yet (sizes are checked in parseRequest)

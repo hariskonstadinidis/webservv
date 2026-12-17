@@ -26,6 +26,9 @@ std::string safeFileName(const std::string &name)
 
     if (base.empty() || base == "." || base == "..")
         return "";
+    for (size_t i = 0; i < base.size(); i++)
+        if (static_cast<unsigned char>(base[i]) < 32 || base[i] == 127)
+            return "";
     return base;
 }
 

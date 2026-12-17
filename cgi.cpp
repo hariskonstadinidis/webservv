@@ -33,6 +33,8 @@ static std::vector<std::string> cgiEnv(const Request &req, const std::string &sc
         "SERVER_NAME=" + host, "SERVER_PORT=" + std::to_string(port) };     // where the request came in
     for (const auto &h : req.headers)                                       // every header (names already lowercase)
     {
+        if (h.first == "proxy" || h.first.find('_') != std::string::npos)
+            continue;
         std::string name = "HTTP_" + h.first;                               // "user-agent" -> "HTTP_user-agent"
         for (char &c : name)                                                // change each character in place
             c = c == '-' ? '_' : static_cast<char>(toupper(static_cast<unsigned char>(c)));  // -> "HTTP_USER_AGENT"
@@ -178,13 +180,23 @@ static std::string cgiResponse(const std::string &out)
         size_t colon = line.find(':');
         if (colon == std::string::npos)
             return "";                                                      // not a "Name: value" line
+        if (colon == 0 || line.find('\r') != std::string::npos
+            || line.find_first_of(" \t") < colon)
+            return "";
         std::string name = line.substr(0, colon);
         for (char &c : name)
             c = static_cast<char>(tolower(static_cast<unsigned char>(c)));  // header names are case-insensitive
         size_t value = line.find_first_not_of(' ', colon + 1);              // start of the value, after the spaces
         if (name == "status" && value != std::string::npos)                 // "Status: 404 Not Found"
+        {
             status = line.substr(value);                                    // -> "HTTP/1.1 404 Not Found"
-        else if (name != "content-length")                                  // we compute the length ourselves
+            if (status.size() < 3 || status.find_first_not_of("0123456789") < 3
+                || (status.size() > 3 && status[3] != ' '))
+                return "";
+            if (status.size() == 3)
+                status += " ";
+        }
+        else if (name != "content-length" && name != "transfer-encoding" && name != "connection")
             headers += line + "\r\n";                                       // pass every other header on
     }
     return "HTTP/1.1 " + status + "\r\n" + headers

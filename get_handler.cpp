@@ -113,7 +113,7 @@ static std::string serveDirectory(const Location &location, const Request &reque
 // GET
 // ---------------------------------------------------------------------------
 
-std::string handleGet(const Location *location, const Request &request, const ErrorPages &pages)
+static std::string serveGet(const Location *location, const Request &request, const ErrorPages &pages)
 {
     if (location == nullptr)
         return buildErrorResponse(404, pages);
@@ -131,4 +131,14 @@ std::string handleGet(const Location *location, const Request &request, const Er
     if (isRegularFile(path))
         return serveFile(path, pages);
     return buildErrorResponse(404, pages);
+}
+
+std::string handleGet(const Location *location, const Request &request, const ErrorPages &pages)
+{
+    std::string response = serveGet(location, request, pages);
+
+    if (location && !location->uploadStore.empty())
+        response.insert(response.find("\r\n") + 2,
+            "Content-Security-Policy: sandbox\r\nX-Content-Type-Options: nosniff\r\n");
+    return response;
 }

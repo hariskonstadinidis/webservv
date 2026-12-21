@@ -1,9 +1,9 @@
 CXX = c++
-CXXFLAGS = -Wall -Wextra -Werror -std=c++17 -MMD -MP
+CXXFLAGS = -Wall -Wextra -Werror -std=c++17 -Iinclude -MMD -MP
 
 NAME = webserv
 BUILD_DIR = build
-# ---- CGI (added): cgi.cpp in the SRCS list below ----
+SRC_DIR = src
 SRCS = main.cpp server.cpp client.cpp request.cpp response.cpp timeout.cpp routing.cpp \
 	request_parser.cpp cgi.cpp config_utils.cpp config_directives.cpp config_parser.cpp listeners.cpp \
 	post_checks.cpp multipart_parser.cpp upload_storage.cpp upload_handler.cpp \
@@ -17,7 +17,7 @@ all: $(NAME)
 $(NAME): $(OBJS)
 	$(CXX) $(CXXFLAGS) $(OBJS) -o $(NAME)
 
-$(BUILD_DIR)/%.o: %.cpp | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD_DIR):

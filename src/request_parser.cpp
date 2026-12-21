@@ -11,6 +11,7 @@
 /* ************************************************************************** */
 
 #include "request_parser.hpp"
+#include "string_utils.hpp"
 
 #include <cctype>
 #include <limits>
@@ -19,6 +20,11 @@
 // ---------------------------------------------------------------------------
 // shared
 // ---------------------------------------------------------------------------
+
+// Limits (bytes). Over MAX_HEADER_SIZE or MAX_TRAILER_SIZE the answer is 431.
+static const size_t MAX_HEADER_SIZE = 8192;     // request line + headers, before "\r\n\r\n"
+static const size_t MAX_TRAILER_SIZE = 8192;    // all chunked trailer lines together
+static const size_t MAX_CHUNK_LINE = 1024;      // one chunk size or trailer line
 
 // Characters allowed in an HTTP "token" (methods and header names).
 static const char TOKEN_CHARS[] =
@@ -231,8 +237,7 @@ static bool splitHeaderLine(const std::string &line, std::string &name, std::str
     name = line.substr(0, colon);
     if (name.find_first_not_of(TOKEN_CHARS) != std::string::npos)
         return false;
-    for (size_t i = 0; i < name.size(); i++)
-        name[i] = static_cast<char>(tolower(static_cast<unsigned char>(name[i])));
+    name = toLower(name);
 
     size_t first = line.find_first_not_of(" \t", colon + 1);
     size_t last = line.find_last_not_of(" \t");
@@ -274,7 +279,6 @@ static bool parseContentLength(const std::string &text, size_t &out)
 // Returns 200 if fine, otherwise the status to fail with.
 static int finishHeaders(const Request &request, RequestParser &parser)
 {
-    //the following vars are std::unordered_map<std::string, std::string>::const iterator
     auto host = request.headers.find("host");
     auto length = request.headers.find("content-length");
     auto encoding = request.headers.find("transfer-encoding");
@@ -289,10 +293,7 @@ static int finishHeaders(const Request &request, RequestParser &parser)
 
     if (encoding != request.headers.end())
     {
-        std::string value = encoding->second;
-        for (size_t i = 0; i < value.size(); i++)
-            value[i] = static_cast<char>(tolower(static_cast<unsigned char>(value[i])));
-        if (value != "chunked")         // any other encoding is not supported
+        if (toLower(encoding->second) != "chunked")     // any other encoding is not supported
             return 501;
         parser.chunked = true;
     }
@@ -385,10 +386,6 @@ static bool parseBody(const std::string &buffer, Request &request, RequestParser
     parser.stage = ParseStage::done;
     return true;
 }
-
-// Longest chunk size line accepted ("<hex size>[;extensions]"); real ones are a few bytes.
-static const size_t MAX_CHUNK_LINE = 1024;
-static const size_t MAX_TRAILER_SIZE = 8192;
 
 // Converts a chunk size line to a number: hex digits, optionally followed by
 // ";extensions" (ignored). Returns false if it is not valid hex or does not fit in size_t.
@@ -506,9 +503,6 @@ static bool parseChunkTrailer(const std::string &buffer, Request &request, Reque
 // ---------------------------------------------------------------------------
 // main loop
 // ---------------------------------------------------------------------------
-
-// Maximum size of the request line + headers (everything before "\r\n\r\n").
-static const size_t MAX_HEADER_SIZE = 8192;
 
 static bool headerSectionTooLarge(const std::string &buffer)
 {

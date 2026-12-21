@@ -12,16 +12,11 @@
 
 #include "routing.hpp"
 
+#include "string_utils.hpp"
+
 #include <algorithm>
-#include <cctype>
 
-static std::string lower(std::string text)
-{
-    for (size_t i = 0; i < text.size(); i++)
-        text[i] = static_cast<char>(tolower(static_cast<unsigned char>(text[i])));
-    return text;
-}
-
+// "Example.COM:8080" -> "example.com" ("[::1]:80" -> "[::1]")
 static std::string hostName(const std::string &hostHeader)
 {
     size_t end;
@@ -30,20 +25,21 @@ static std::string hostName(const std::string &hostHeader)
     {
         end = hostHeader.find(']');
         if (end == std::string::npos)
-            return lower(hostHeader);
-        return lower(hostHeader.substr(0, end + 1));
+            return toLower(hostHeader);
+        return toLower(hostHeader.substr(0, end + 1));
     }
     end = hostHeader.find(':');
-    return lower(hostHeader.substr(0, end));    // npos: the whole string
+    return toLower(hostHeader.substr(0, end));    // npos: the whole string
 }
 
+// The server whose server_name matches the Host header; the first one on the listener if none does.
 const ServerConfig *findServer(const Listener &listener, const std::string &hostHeader)
 {
     std::string host = hostName(hostHeader);
 
     for (const ServerConfig *server : listener.servers)
         for (const std::string &name : server->serverNames)
-            if (lower(name) == host)
+            if (toLower(name) == host)
                 return server;
     return listener.servers[0];
 }

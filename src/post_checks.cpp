@@ -19,7 +19,7 @@ int checkPost(const Request &request, const Location *location)
     if (location == nullptr)
         return 403;
 
-    // POST is allowed here, but uploads are switched off (CGI will use POST later)
+    // uploads are switched off here
     if (location->uploadStore.empty())
         return 403;
 

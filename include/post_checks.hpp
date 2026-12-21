@@ -17,17 +17,12 @@
 #include "config.hpp"
 #include "request_parser.hpp"
 
-// Checks a POST request right after its headers arrived, before any of its body is
-// read. An upload that can never succeed is refused straight away, instead of first
-// receiving (possibly megabytes of) a body that would be thrown away.
-//
-// The location already allows POST: client.cpp answers 405 before calling this.
-// Returns 200 if the body should be read, otherwise the error status to answer with:
-//   403  no location matches the path, or the location has no upload_store
-//   411  the request has neither Content-Length nor Transfer-Encoding: chunked,
-//        so there is no way to know how long the body is
+// Refuses a POST that can't succeed right after its headers, before its body is read.
+// Returns 200 to go on, otherwise the status to answer with:
+//   403  no location matches, or the location has no upload_store
+//   411  no Content-Length and not chunked, so the body length is unknown
+// (client.cpp has already answered 405 if the location doesn't allow POST.)
 int checkPost(const Request &request, const Location *location);
 
-// Builds the full 405 response for `location`: the normal error page plus the
-// "Allow" header that HTTP requires on a 405, e.g. "Allow: GET, DELETE".
+// The 405 response for `location`, with the "Allow: GET, DELETE" header HTTP requires.
 std::string buildMethodNotAllowedResponse(const Location &location);

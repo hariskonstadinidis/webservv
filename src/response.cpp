@@ -1,4 +1,5 @@
 #include "main.hpp"
+#include "url_encoding.hpp"
 
 static std::string readFile(const std::string &path)
 {
@@ -6,18 +7,6 @@ static std::string readFile(const std::string &path)
     std::stringstream content;
     content << file.rdbuf();
     return content.str();
-}
-
-std::string buildHtmlResponse(const std::string &path)
-{
-    std::string body = readFile(path);
-
-    return "HTTP/1.1 200 OK\r\n"
-           "Content-Type: text/html\r\n"
-           "Content-Length: " + std::to_string(body.size()) + "\r\n"
-           "Connection: close\r\n"
-           "\r\n"
-           + body;
 }
 
 static std::string statusText(int code)
@@ -38,19 +27,16 @@ static std::string statusText(int code)
         case 431: return "Request Header Fields Too Large";
         case 500: return "Internal Server Error";
         case 501: return "Not Implemented";
-        case 503: return "Service Unavailable";
-        // ---- CGI (added) ----
         case 502: return "Bad Gateway";
+        case 503: return "Service Unavailable";
         case 504: return "Gateway Timeout";
-        // ---- end CGI ----
         case 505: return "HTTP Version Not Supported";
         default:  return "Error";
     }
 }
 
-// Builds a full error response for `code`. Uses errors/<code>.html when it
-// exists, otherwise falls back to a generated page so an error can never fail
-// because its page is missing.
+// The error pages that apply to this client: its location's, else its server's,
+// else the listener's default server's.
 const ErrorPages &errorPagesFor(const Client &client)
 {
     static const ErrorPages none;
@@ -64,6 +50,8 @@ const ErrorPages &errorPagesFor(const Client &client)
     return none;
 }
 
+// Full error response for `code`: the configured page, else errors/<code>.html,
+// else a generated page, so an error never fails because its page is missing.
 std::string buildErrorResponse(int code, const ErrorPages &pages)
 {
     std::string reason = statusText(code);
@@ -86,13 +74,13 @@ std::string buildErrorResponse(int code, const ErrorPages &pages)
            + body;
 }
 
-// Builds a redirect (`return <code> <target>` in the config): the client is told to
-// request `target` instead. The small body is for clients that don't follow redirects.
+// Redirect to `target` (`return <code> <target>`). The body is for clients that
+// don't follow redirects.
 std::string buildRedirectResponse(int code, const std::string &target)
 {
     std::string status = std::to_string(code) + " " + statusText(code);
     std::string body = "<html><body><h1>" + status + "</h1>"
-                       "<a href=\"" + target + "\">" + target + "</a></body></html>\n";
+                       "<a href=\"" + htmlEscape(target) + "\">" + htmlEscape(target) + "</a></body></html>\n";
 
     return "HTTP/1.1 " + status + "\r\n"
            "Location: " + target + "\r\n"

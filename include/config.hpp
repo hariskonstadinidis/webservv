@@ -27,7 +27,7 @@ struct Location
     std::string uploadStore;                // empty = uploads disabled
     size_t      maxBodySize = 0;            // inherited from the server when not set
     std::map<int, std::string> errorPages;  // merged with the server's pages
-    std::map<std::string, std::string> cgi; // ".php" -> "/usr/bin/php-cgi" (not executed yet)
+    std::map<std::string, std::string> cgi; // ".php" -> "/usr/bin/php-cgi"
 };
 
 // One `server { ... }` block: one website.

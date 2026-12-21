@@ -13,7 +13,6 @@ ReadResult readRequest(int fd, Client &client)
         return ReadResult::recv_failed;
     }
 
-    std::cout << "request received\n";
     client.requestBuffer.append(buffer, received);
     return ReadResult::received;
 }

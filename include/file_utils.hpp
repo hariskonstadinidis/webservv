@@ -14,15 +14,17 @@
 
 #include <string>
 
-// Small helpers around stat/open/read, shared by GET (serving files) and POST
-// (storing uploads).
+#include "config.hpp"
 
-// True if `path` exists and is a directory.
+// Helpers around stat/open/read, shared by GET, DELETE, CGI and uploads.
+
 bool isDirectory(const std::string &path);
-
-// True if `path` exists and is a regular file (not a directory, device, ...).
 bool isRegularFile(const std::string &path);
 
-// Reads the whole file at `path` into `content`. Returns false if it can't be
-// opened or read (no permission, ...).
+// Reads the whole file into `content`. False if it can't be opened or read.
 bool readWholeFile(const std::string &path, std::string &content);
+
+// Swaps the location's path in the URL for its root:
+//   location "/uploads", root "www/uploads", URL "/uploads/cat.png" -> "www/uploads/cat.png"
+// The parser has already refused ".." segments, so the result stays inside the root.
+std::string pathOnDisk(const Location &location, const std::string &urlPath);

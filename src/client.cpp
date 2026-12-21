@@ -16,16 +16,15 @@
 #include "get_handler.hpp"
 #include "delete_handler.hpp"
 
-
+// fds closed during the current epoll batch; main() skips their remaining events.
+// (Defined here, not in main.cpp, so the tests can link client.cpp without main.)
 std::unordered_set<int> g_closedThisRound;
 
 void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients)
 {
-    // ---- CGI (added) ----
     auto found = clients.find(fd);
     if (found != clients.end())
-        stopCgi(found->second.cgi, poll_fd);    // CGI: kill the client's script, close its pipes
-    // ---- end CGI ----
+        stopCgi(found->second.cgi, poll_fd);    // kill its script, close its pipes
     epoll_ctl(poll_fd, EPOLL_CTL_DEL, fd, nullptr);
     close(fd);
     g_closedThisRound.insert(fd);
@@ -92,17 +91,17 @@ static std::string buildEarlyResponse(const Client &client)
     return buildErrorResponse(code, errorPagesFor(client));
 }
 
-int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients)
+void client_(uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client> &clients)
 {
     auto found = clients.find(fd);
     if (found == clients.end())
-        return 1;
+        return;
     Client &client = found->second;
 
     if (flags & (EPOLLERR | EPOLLHUP))
     {
         drop_client(poll_fd, fd, clients);
-        return 1;
+        return;
     }
 
     // a draining client has a fixed deadline, so activity does not extend it
@@ -115,14 +114,14 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
         {
             if (!drainInput(fd, client))
                 drop_client(poll_fd, fd, clients);
-            return 1;
+            return;
         }
 
         ReadResult read = readRequest(fd, client);
         if (read != ReadResult::received)
         {
             drop_client(poll_fd, fd, clients);
-            return 1;
+            return;
         }
 
         ParseStage stage = parseRequest(client.requestBuffer, client.request, client.parser);
@@ -140,12 +139,8 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
         }
         else if (stage == ParseStage::done)
         {
-            // TODO response builder: Request + client.server/location in, response string out
-            // (replaces the hardcoded path).
-            // ---- CGI (added) ----
-            if (cgiRequest(client, fd, poll_fd, clients))   // CGI: script started (or error queued)
-                return 1;
-            // ---- end CGI ----
+            if (cgiRequest(client, fd, poll_fd, clients))   // a script took over the request
+                return;
             if (client.request.method == "POST")
                 client.responseBuffer = handleUpload(*client.location, client.request, errorPagesFor(client));
             else if (client.request.method == "GET")
@@ -153,29 +148,28 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
             else
                 client.responseBuffer = handleDelete(client.location, client.request, errorPagesFor(client));
 
-            // the request is handled: give its memory back now (an upload can be megabytes)
-            // instead of when the client is dropped. clear() would keep the memory reserved.
+            // free the request now (an upload can be megabytes); clear() would keep the memory
             std::string().swap(client.requestBuffer);
             std::string().swap(client.request.body);
         }
         else
-            return 1;                       // request still arriving: wait for more bytes
+            return;                         // request still arriving: wait for more bytes
 
         if (!set_events(poll_fd, fd, EPOLLOUT))
             drop_client(poll_fd, fd, clients);
-        return 1;
+        return;
     }
     else if (flags & EPOLLOUT)
     {
         SendResult result = sendResponse(fd, client);
 
         if (result == SendResult::in_progress)
-            return 1;
+            return;
 
         if (result == SendResult::failed || !client.drainAfterSend)
         {
             drop_client(poll_fd, fd, clients);
-            return 1;
+            return;
         }
 
         // response is out, but unread input may remain: drain until the client closes
@@ -184,5 +178,5 @@ int client_ (uint32_t flags, int fd, int poll_fd, std::unordered_map<int, Client
         if (!set_events(poll_fd, fd, EPOLLIN))
             drop_client(poll_fd, fd, clients);
     }
-    return 1;
+    return;
 }

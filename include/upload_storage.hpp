@@ -14,15 +14,13 @@
 
 #include <string>
 
-// Turns a file name chosen by the client into one that is safe to put inside the
-// upload directory. Only the part after the last '/' or '\' is kept, so
-// "../../etc/passwd" becomes "passwd" and "C:\photos\cat.png" becomes "cat.png".
-// Returns "" when nothing usable is left ("", "." or "..").
+// Keeps only what follows the last '/' or '\' of a client-chosen file name, so
+// "../../etc/passwd" becomes "passwd". Returns "" if nothing usable is left
+// ("", ".", "..", or a name with control characters).
 std::string safeFileName(const std::string &name);
 
-// Writes `content` to a NEW file `wantedName` inside `directory`. An existing file is
-// never overwritten: if "cat.png" exists, it tries "cat_1.png", "cat_2.png", ...
-// On success returns true and sets `savedName` to the name that was used.
-// Returns false if the file could not be created or written.
+// Writes `content` to a new file in `directory`, never overwriting: if "cat.png"
+// exists it tries "cat_1.png", "cat_2.png", ... `savedName` is the name used.
+// False if the file could not be created or written.
 bool saveNewFile(const std::string &directory, const std::string &wantedName,
     const std::string &content, std::string &savedName);

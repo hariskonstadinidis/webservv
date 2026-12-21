@@ -58,3 +58,12 @@ bool readWholeFile(const std::string &path, std::string &content)
     close(fd);
     return true;
 }
+
+std::string pathOnDisk(const Location &location, const std::string &urlPath)
+{
+    std::string rest = urlPath.substr(location.path.size());
+
+    if (rest.empty() || rest[0] != '/')
+        rest = "/" + rest;
+    return location.root + rest;
+}

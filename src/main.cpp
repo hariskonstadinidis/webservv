@@ -107,10 +107,8 @@ int main(int argc, char **argv)
             {
                 if (const Listener *listener = findListener(listeners, fd))
                     server(flags, listener, poll_fd, clients);
-                // ---- CGI (added) ----
-                else if (cgiOwner(fd) != -1)            // CGI: event on a script's pipe
+                else if (cgiOwner(fd) != -1)            // event on a script's pipe
                     cgiEvent(fd, poll_fd, clients);
-                // ---- end CGI ----
                 else
                     client_(flags, fd, poll_fd, clients);
             }
@@ -133,20 +131,16 @@ int main(int argc, char **argv)
             resumed.data.fd = listener.fd;
             epoll_ctl(poll_fd, EPOLL_CTL_MOD, listener.fd, &resumed);
         }
-        // ---- CGI (added) ----
-        checkCgiTimeouts(poll_fd, clients);         // CGI: 504 for scripts that run too long
-        // ---- end CGI ----
+        checkCgiTimeouts(poll_fd, clients);         // 504 for scripts that run too long
         dropTimedOutClients(poll_fd, clients);
     }
 
     std::cout << "shutting down\n";
     for (auto &entry : clients)
-    {                                           // CGI (added): braces, the loop now has two lines
-        // ---- CGI (added) ----
-        stopCgi(entry.second.cgi, poll_fd);     // CGI: kill + reap running scripts
-        // ---- end CGI ----
+    {
+        stopCgi(entry.second.cgi, poll_fd);     // kill and reap running scripts
         close(entry.first);
-    }                                           // CGI (added): closing brace
+    }
     clients.clear();
     closeListeners(listeners);
     close(poll_fd);

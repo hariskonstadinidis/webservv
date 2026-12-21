@@ -12,51 +12,42 @@
 
 #include "main.hpp"
 
-int server(uint32_t flags, const Listener *listener, int poll_fd, std::unordered_map<int, Client> &clients)
+void server(uint32_t flags, const Listener *listener, int poll_fd, std::unordered_map<int, Client> &clients)
 {
-    
-    // if (flags & (EPOLLERR | EPOLLHUP))
-    // {
-    //     handle error
-    //     return 0; 
-    // }
-    
     if (flags & EPOLLIN)
     {
         int client_fd = accept(listener->fd, nullptr, nullptr);
         if (client_fd == -1)
         {
             std::cerr << "accept failed: " << strerror(errno) << "\n";
-            if (errno == EMFILE || errno == ENFILE)
-            {
+            if (errno == EMFILE || errno == ENFILE)     // out of fds: stop watching this
+            {                                           // listener, main() resumes it soon
                 epoll_event paused{};
                 paused.data.fd = listener->fd;
                 epoll_ctl(poll_fd, EPOLL_CTL_MOD, listener->fd, &paused);
             }
-            return 0;
+            return;
         }
         if (!setupFd(client_fd))
         {
             std::cerr << "fcntl failed: " << strerror(errno) << "\n";
             close(client_fd);
-            return 0;
+            return;
         }
-        std::cout << "client connected\n";
-        
+
         epoll_event client_event{};
         client_event.events = EPOLLIN;
         client_event.data.fd = client_fd;
-        
+
         if (epoll_ctl(poll_fd, EPOLL_CTL_ADD, client_fd, &client_event))
         {
             std::cerr << "epoll_ctl failed: " << strerror(errno) << "\n";
             close(client_fd);   // otherwise this fd leaks
-            return 0;
+            return;
         }
 
         Client new_client;
         new_client.listener = listener;
         clients.emplace(client_fd, new_client);
     }
-    return 1;
 }

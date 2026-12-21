@@ -33,7 +33,7 @@ enum class ParseStage
 struct Request
 {
     std::string method;
-    std::string gpath;          // decoded path, without the query ("/my file.html")
+    std::string gpath;          // decoded path without the query, "//" merged ("/my file.html")
     std::string query;          // after the first '?', kept encoded as sent ("q=a%26b"), for CGI
     std::string version;
     std::unordered_map<std::string, std::string> headers;
@@ -48,7 +48,7 @@ struct RequestParser
     size_t     contentLength = 0;   // body size from Content-Length (0 = no body)
     bool       chunked = false;     // body uses Transfer-Encoding: chunked
     size_t     chunkSize = 0;       // size of the chunk being read (chunk_data)
-    size_t     trailerSize = 0;
+    size_t     trailerSize = 0;     // bytes of chunked trailer lines seen so far
     size_t     maxBodySize = 1024 * 1024;  // body limit (413 above it); set by the caller
                                            // at headers_done, from the matched location
 };
@@ -64,4 +64,5 @@ ParseStage parseRequest(const std::string &buffer, Request &request, RequestPars
 // body bytes may already be in the buffer.
 void startBody(Request &request, RequestParser &parser);
 
+// Drops the bytes of the body that are already parsed, so a big upload is not kept twice.
 void discardParsed(std::string &buffer, RequestParser &parser);

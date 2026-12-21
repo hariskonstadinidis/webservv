@@ -12,16 +12,7 @@
 
 #include "multipart_parser.hpp"
 
-#include <cctype>
-
-// Returns a lowercase copy: header names and values like "multipart/form-data" and
-// "filename=" are case-insensitive, so they are searched for in lowercase.
-static std::string toLower(std::string text)
-{
-    for (size_t i = 0; i < text.size(); i++)
-        text[i] = static_cast<char>(tolower(static_cast<unsigned char>(text[i])));
-    return text;
-}
+#include "string_utils.hpp"
 
 bool isMultipartForm(const std::string &contentType)
 {

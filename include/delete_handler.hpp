@@ -1,22 +1,21 @@
 /* ************************************************************************** */
 /*                                                                            */
 /*                                                        :::      ::::::::   */
-/*   routing.hpp                                        :+:      :+:    :+:   */
+/*   delete_handler.hpp                                 :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
-/*   By: hariskon <hariskonstadinidis@gmail.com>    +#+  +:+       +#+        */
+/*   By: hkonstan <hkonstan@student.42.fr>          +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
-/*   Created: 2026/12/14 15:37:25 by hariskon          #+#    #+#             */
-/*   Updated: 2026/12/14 15:37:27 by hariskon         ###   ########.fr       */
+/*   Created: 2026/12/17 13:56:59 by hkonstan          #+#    #+#             */
+/*   Updated: 2026/12/17 15:28:31 by hkonstan         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 #pragma once
 
 #include <string>
-
 #include "config.hpp"
-#include "listeners.hpp"
+#include "request_parser.hpp"
 
-const ServerConfig *findServer(const Listener &listener, const std::string &hostHeader);
-const Location *findLocation(const ServerConfig &server, const std::string &path);
-bool allowsMethod(const Location &location, const std::string &method);
+// Handles a DELETE: removes the file the URL maps to and answers 204.
+// 404 if it doesn't exist, 403 for a directory or a file that can't be removed.
+std::string handleDelete(const Location *location, const Request &request, const ErrorPages &pages);

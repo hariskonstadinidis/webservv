@@ -1,7 +1,7 @@
 /* ************************************************************************** */
 /*                                                                            */
 /*                                                        :::      ::::::::   */
-/*   mime_types.hpp                                     :+:      :+:    :+:   */
+/*   url_encoding.hpp                                   :+:      :+:    :+:   */
 /*                                                    +:+ +:+         +:+     */
 /*   By: lpieck <lpieck@student.codam.nl>           +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
@@ -14,9 +14,9 @@
 
 #include <string>
 
-// Returns the Content-Type to send for a file, based on its extension:
-//   "index.html" -> "text/html", "cat.png" -> "image/png"
-// The browser uses it to decide what to do with the response (render a page, show
-// an image, ...). Unknown extensions get "application/octet-stream", which means
-// "just bytes": browsers offer to download those.
-std::string contentTypeFor(const std::string &path);
+// "/my cat.png" -> "/my%20cat.png". Letters, digits, "-._~" and '/' stay; every
+// other byte becomes "%XX". The opposite of the parser's percent-decoding.
+std::string percentEncode(const std::string &path);
+
+// "<b>" -> "&lt;b&gt;", so file names can't inject HTML into a listing.
+std::string htmlEscape(const std::string &text);

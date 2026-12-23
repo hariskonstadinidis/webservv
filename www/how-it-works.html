@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How webserv works</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#121314);--ink:light-dark(#111,#f1f1ef);--mut:light-dark(#555b61,#a9afb5);--rule:light-dark(#d5d8db,#363a3e);--soft:light-dark(#f1f2f3,#1d1f21);--on:light-dark(#fff,#111);
+--get:light-dark(#0b57c9,#74aaff);--post:light-dark(#0a7442,#4bcb8e);--del:light-dark(#935500,#e5a748);--cgi:light-dark(#7436ad,#c494f7);--err:light-dark(#c8102e,#ff7683)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Helvetica Neue",Helvetica,Arial,"Liberation Sans",sans-serif;overflow-x:clip}
+header,section,nav{padding-inline:max(4vw,16px)}
+header>*,section>*{max-width:1280px;margin-inline:auto}
+header{background:#111;color:#fff;padding-block:14px 26px}
+header::before{content:"";display:block;height:3px;background:#fff;margin-bottom:22px;max-width:1280px;margin-inline:auto}
+h1{font-size:clamp(34px,5vw,54px);line-height:1.05;margin-block:0 12px;letter-spacing:-.02em}
+header p{font-size:19px;margin-block:0;color:#dcdcdc}
+header p span{display:block;max-width:66ch}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);display:flex;gap:4px;overflow-x:auto}
+nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:700;font-size:15px;padding:12px 10px}
+nav a:hover{text-decoration:underline}
+section{padding-block:clamp(30px,4vw,56px);border-bottom:1px solid var(--rule)}
+h2{font-size:clamp(26px,3.2vw,38px);line-height:1.1;letter-spacing:-.015em;margin-block:0 12px}
+h3{font-size:20px;margin:0 0 6px;line-height:1.25}
+.lead{margin-block:0 22px}.lead span{display:block;max-width:72ch}
+p{margin:0 0 12px}
+code,pre{font-family:ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace;font-size:.86em}
+code{overflow-wrap:anywhere}
+.ref{color:var(--mut);white-space:nowrap;font-size:14px}
+pre{margin:0;overflow-x:auto;background:var(--soft);padding:12px 14px;font-size:14px;line-height:1.5;tab-size:4}
+pre i{font-style:normal;color:var(--mut);user-select:none;display:inline-block;width:3.4em}
+.scroll{overflow-x:auto}
+button,input,select{font:inherit;font-size:16px;min-height:44px;color:var(--ink);background:var(--bg);border:2px solid var(--ink);border-radius:0;padding:6px 14px}
+button{font-weight:700;cursor:pointer}button:hover{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--get);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+.g{--c:var(--get)}.p{--c:var(--post)}.d{--c:var(--del)}.c{--c:var(--cgi)}.e{--c:var(--err)}
+.b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--c);color:var(--on);font-weight:700;font-size:16px;flex:none}
+#pick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+#pick button{display:flex;gap:9px;align-items:center;border-color:var(--rule);padding:6px 14px 6px 8px;font-size:15px}
+#pick button[aria-pressed=true]{border-color:var(--c);box-shadow:inset 0 0 0 1px var(--c)}
+#pick button:hover{background:var(--soft);color:var(--ink)}
+.sim{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:28px}
+#map{display:block;width:100%;min-width:740px}
+#map text{fill:var(--ink);font-size:20px;font-weight:700}#map .s{font-weight:400;fill:var(--mut);font-size:18px}
+.t{fill:none;stroke:var(--rule);stroke-width:7;stroke-linejoin:round;stroke-linecap:round}
+.t.was{stroke:var(--c);opacity:.38}.t.on{stroke:var(--c);opacity:1;stroke-width:9}
+.n{fill:var(--bg);stroke:var(--mut);stroke-width:4}.n.was{stroke:var(--c)}.n.on{fill:var(--c);stroke:var(--ink)}
+#dot{fill:var(--ink);stroke:var(--bg);stroke-width:4}
+#ctl{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+#cnt{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--mut)}
+#info{border-top:9px solid var(--c);padding-top:14px;min-height:430px}
+#info h3{font-size:23px}
+#info pre{margin-top:10px}
+.sys{border-left:0;margin-top:14px;font-size:15px;color:var(--mut)}
+.state{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;margin-top:22px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th{text-align:left;font-size:14px;color:var(--mut);border-bottom:2px solid var(--ink);padding:6px 14px 6px 0}
+td{border-bottom:1px solid var(--rule);padding:9px 14px 9px 0;vertical-align:top}
+.w{font-weight:700}.w.off{font-weight:400;color:var(--mut)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px}
+.wide{min-width:760px}
+#bytes{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.75}
+#bytes .eat{background:var(--c);color:var(--on)}#bytes .hold{outline:2px solid var(--c);outline-offset:-2px}#bytes .no{opacity:.35}
+#stages{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:16px 0}
+#stages li{border:2px solid var(--rule);padding:5px 10px;font-size:15px;font-family:ui-monospace,"DejaVu Sans Mono",monospace}
+#stages li.on{background:var(--c);border-color:var(--c);color:var(--on)}#stages li.was{border-color:var(--c)}
+input[type=range]{width:100%;accent-color:var(--post);border:0;padding:0}
+form{display:grid;grid-template-columns:130px minmax(0,1.3fr) minmax(0,2fr) 150px;gap:12px;margin-bottom:12px}
+label{font-size:14px;color:var(--mut);display:block}label input,label select{display:block;width:100%;margin-top:3px}
+.eg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px}.eg button{font:14px ui-monospace,"DejaVu Sans Mono",monospace;border:1px solid var(--rule);min-height:40px;overflow-wrap:anywhere}
+#trail{list-style:none;padding:0;margin:0}
+#trail li{display:grid;grid-template-columns:170px minmax(0,1fr);gap:16px;border-bottom:1px solid var(--rule);padding:10px 0}
+#trail b{font-size:16px}#trail li.end{border-top:9px solid var(--c);border-bottom:0}#trail .code{font-size:46px;line-height:1;font-weight:700;color:var(--c)}
+details{border-bottom:1px solid var(--rule)}summary{cursor:pointer;font-weight:700;font-size:18px;padding:13px 0;min-height:44px}
+details>div{padding:0 0 18px 20px;max-width:900px}
+.cmd{position:relative;margin-top:8px}.cmd pre{padding-right:84px;white-space:pre-wrap;overflow-wrap:anywhere}.cmd button{position:absolute;right:6px;top:6px;min-height:32px;font-size:14px;padding:2px 10px;border-width:1px}
+#lab td:nth-child(3),#lab td:nth-child(4){font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ok{color:var(--post)}.bad{color:var(--err)}
+#labmsg{font-weight:700}
+.big{font-size:44px;font-weight:700;line-height:1;letter-spacing:-.02em;margin:0 0 6px}
+@media(max-width:900px){.sim,.two,.three,.state{grid-template-columns:minmax(0,1fr)}form{grid-template-columns:1fr 1fr}#info{min-height:0}}
+@media(max-width:600px){#trail li{grid-template-columns:1fr;gap:2px}.stack thead{display:none}.stack tr{display:block;padding:10px 0;border-bottom:1px solid var(--rule)}.stack td{display:block;border:0;padding:2px 0}}
+@media print{nav,#ctl,#pick{display:none}}
+</style>
+</head>
+<body>
+<header>
+<h1>How webserv works</h1>
+<p><span>One process and one thread wait in one place, <code>epoll_wait()</code>. Every request is a trip from there to a small handler and back. Pick a request below and ride along.</span></p>
+</header>
+<nav aria-label="Sections"><a href="#ride">Follow a request</a><a href="#loop">The loop</a><a href="#start">Startup and config</a><a href="#parser">Parser</a><a href="#route">Routing</a><a href="#cgi">CGI</a><a href="#limits">Limits</a><a href="#codes">Status codes</a><a href="#sheet">Evaluation questions</a><a href="#lab">Live tests</a></nav>
+
+<section id="ride">
+<div id="pick" role="group" aria-label="Choose a request"></div>
+<div class="sim" id="sim">
+<div>
+<div class="scroll" id="mapbox"><svg id="map" viewBox="0 0 1220 610" role="img" aria-label="Map of the server: every handler hangs off the epoll_wait bar, and every trip returns to it"></svg></div>
+<div id="ctl"><button id="prev">Back</button><button id="next">Next step</button><button id="play">Play</button><span id="cnt"></span></div>
+</div>
+<div id="info" aria-live="polite"></div>
+</div>
+<div class="state">
+<div><h3>What epoll watches after this step</h3><table><thead><tr><th>fd</th><th>What it is</th><th>Watched for</th></tr></thead><tbody id="fds"></tbody></table></div>
+<div><h3>What the server remembers about this client</h3><table><thead><tr><th>Field in <code>Client</code></th><th>Value</th></tr></thead><tbody id="mem"></tbody></table></div>
+</div>
+<p class="sys">The system calls, file descriptor numbers and byte counts come from <code>strace</code> runs of this server with <code>config/default.conf</code>. Your byte counts will differ slightly with other clients and headers.</p>
+</section>
+
+<section id="loop">
+<h2>The loop sorts events into three kinds</h2>
+<p class="lead"><span>Each ready file descriptor is a listening socket, a CGI pipe or a client. The loop finds out which and calls one function. That function does one short piece of work and returns, so one slow client does not hold up the others.</span></p>
+<div class="two">
+<div><div class="ref">src/main.cpp:106</div><pre><i>106</i>try
+<i>107</i>{
+<i>108</i>    if (const Listener *listener = findListener(listeners, fd))
+<i>109</i>        server(flags, listener, poll_fd, clients);
+<i>110</i>    else if (cgiOwner(fd) != -1)            // event on a script&#x27;s pipe
+<i>111</i>        cgiEvent(fd, poll_fd, clients);
+<i>112</i>    else
+<i>113</i>        client_(flags, fd, poll_fd, clients);
+<i>114</i>}</pre><p style="margin-top:16px">Sockets and pipes are non-blocking and epoll is level-triggered: if data is left over, the next <code>epoll_wait()</code> reports the same descriptor again. No handler needs to loop until <code>EAGAIN</code>.</p>
+<p>Exceptions are caught per event. If one client causes an error such as <code>bad_alloc</code>, that client is dropped and the loop continues.</p></div>
+<div class="scroll"><table class="stack"><thead><tr><th>Descriptor</th><th>Watched for</th><th>One event does</th></tr></thead><tbody>
+<tr><td><b>Listening socket</b></td><td><code>EPOLLIN</code></td><td>one <code>accept()</code> <span class="ref">server.cpp:19</span></td></tr>
+<tr><td><b>Client, request arriving</b></td><td><code>EPOLLIN</code></td><td>one <code>recv()</code> of up to 4096 bytes <span class="ref">request.cpp:7</span></td></tr>
+<tr><td><b>Client, response ready</b></td><td><code>EPOLLOUT</code></td><td>one <code>send()</code> <span class="ref">response.cpp:99</span></td></tr>
+<tr><td><b>Client, CGI running</b></td><td>nothing (0)</td><td>only errors and hang-ups are reported <span class="ref">cgi.cpp:133</span></td></tr>
+<tr><td><b>Pipe to script stdin</b></td><td><code>EPOLLOUT</code></td><td>one <code>write()</code> <span class="ref">cgi.cpp:166</span></td></tr>
+<tr><td><b>Pipe from script stdout</b></td><td><code>EPOLLIN</code></td><td>one <code>read()</code> <span class="ref">cgi.cpp:261</span></td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section id="start">
+<h2>Startup: check everything, then open the ports</h2>
+<div class="three" style="margin-bottom:30px">
+<div><h3>1. Read the config</h3><p>The file is split into words, <code>{</code>, <code>}</code> and <code>;</code>. A recursive parser turns them into <code>ServerConfig</code> and <code>Location</code> structs. A mistake prints <code>config:&lt;line&gt;: &lt;reason&gt;</code> and the server does not start. <span class="ref">config_parser.cpp:227</span></p></div>
+<div><h3>2. Open the sockets</h3><p>One socket per unique <code>host:port</code>: <code>socket</code>, <code>setsockopt</code>, <code>bind</code>, <code>listen</code>. Servers that share an address share the socket. If any port is taken, startup stops. <span class="ref">listeners.cpp:77</span></p></div>
+<div><h3>3. Register and loop</h3><p>Each listening socket is added to epoll with <code>EPOLLIN</code>. <code>SIGPIPE</code> is ignored and <code>SIGINT</code> only sets a flag, so Ctrl+C ends the loop and cleans up. <span class="ref">main.cpp:68</span></p></div>
+</div>
+<h3>What each config line controls</h3>
+<table class="stack"><thead><tr><th>Directive</th><th>Effect</th><th>Used in</th></tr></thead><tbody>
+<tr><td><code>listen 127.0.0.1:8080;</code></td><td>Address and port. A server can have several.</td><td><span class="ref">listeners.cpp:81</span></td></tr>
+<tr><td><code>server_name localhost;</code></td><td>Compared with the <code>Host</code> header. If nothing matches, the first server on that address answers.</td><td><span class="ref">routing.cpp:36</span></td></tr>
+<tr><td><code>error_page 404 errors/404.html;</code></td><td>Custom page. Otherwise <code>errors/&lt;code&gt;.html</code>, otherwise a generated page.</td><td><span class="ref">response.cpp:55</span></td></tr>
+<tr><td><code>client_max_body_size 1M;</code></td><td>Largest body, 413 above it. A location can override its server. Default 1M.</td><td><span class="ref">request_parser.cpp:366</span></td></tr>
+<tr><td><code>location /files { … }</code></td><td>Rules for a URL prefix. The longest matching prefix wins.</td><td><span class="ref">routing.cpp:56</span></td></tr>
+<tr><td><code>root www/files;</code></td><td>Folder that replaces the location's prefix.</td><td><span class="ref">file_utils.cpp:62</span></td></tr>
+<tr><td><code>methods GET POST;</code></td><td>Allowed methods, 405 for the others. Default: only GET.</td><td><span class="ref">routing.cpp:48</span></td></tr>
+<tr><td><code>index index.html;</code></td><td>File served for a folder.</td><td><span class="ref">get_handler.cpp:56</span></td></tr>
+<tr><td><code>autoindex on;</code></td><td>Lists a folder that has no index file. Off by default, which gives 403.</td><td><span class="ref">get_handler.cpp:63</span></td></tr>
+<tr><td><code>return 302 /about.html;</code></td><td>Redirect, for every method.</td><td><span class="ref">client.cpp:64</span></td></tr>
+<tr><td><code>upload_store www/uploads;</code></td><td>Where uploads are saved. Without it, POST gives 403.</td><td><span class="ref">post_checks.cpp:23</span></td></tr>
+<tr><td><code>cgi .py /usr/bin/python3;</code></td><td>Runs files with this extension through the interpreter.</td><td><span class="ref">cgi.cpp:17</span></td></tr>
+</tbody></table>
+</section>
+
+<section id="parser" class="p">
+<h2>The parser can stop at any byte and continue later</h2>
+<p class="lead"><span>A request may arrive in any number of pieces. The parser stores its stage and its position, uses the bytes it can and waits for more. Drag the slider to deliver this chunked upload byte by byte.</span></p>
+<label for="feed">Bytes received: <b id="fn"></b></label>
+<input type="range" id="feed" min="0">
+<ul id="stages"></ul>
+<div class="two">
+<pre id="bytes"></pre>
+<div><p id="say" style="font-size:20px;font-weight:700;min-height:3.1em"></p><p>Unchunked body so far: <code id="sofar"></code></p>
+<p>Filled bytes are parsed. Outlined bytes have arrived but are not a complete piece yet. Faded bytes are still on their way.</p>
+<p><code>headers_done</code> is a deliberate pause: the server routes the request there, because the body limit depends on the location. An oversized <code>Content-Length</code> is refused with 413 before the rest of the body is read. <span class="ref">client.cpp:59</span></p></div>
+</div>
+</section>
+
+<section id="route" class="g">
+<h2>Try the router</h2>
+<p class="lead"><span>This follows the same rules as the server, using <code>config/default.conf</code> and the demo files in the repository.</span></p>
+<form id="rf" onsubmit="return false">
+<label for="rm">Method<select id="rm"><option>GET<option>POST<option>DELETE<option>PUT</select></label>
+<label for="rh">Host header<input id="rh" value="localhost:8080" spellcheck="false"></label>
+<label for="rp">Path<input id="rp" value="/files/notes.txt" spellcheck="false"></label>
+<label for="rb">Body bytes (POST)<input id="rb" type="number" min="0" value="100"></label>
+</form>
+<div class="eg" id="eg"></div>
+<ol id="trail"></ol>
+</section>
+
+<section id="cgi" class="c">
+<h2>CGI: a child process connected by two pipes</h2>
+<p class="lead"><span>This is the only place the server calls <code>fork()</code>. The pipes join the same epoll loop, so other clients are served while the script runs.</span></p>
+<div class="two">
+<div><div class="scroll"><svg viewBox="0 0 620 330" style="min-width:480px;width:100%;display:block" role="img" aria-label="The server writes the request body into one pipe and reads the script output from another">
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--cgi)"/></marker></defs>
+<g fill="none" stroke="var(--ink)" stroke-width="4"><rect x="4" y="30" width="180" height="270"/><rect x="436" y="30" width="180" height="270"/></g>
+<g stroke="var(--cgi)" stroke-width="9"><path d="M184 115H424" marker-end="url(#a)"/><path d="M436 225H196" marker-end="url(#a)"/></g>
+<g fill="var(--ink)" font-size="17" text-anchor="middle"><g font-weight="700" font-size="19"><text x="94" y="66">webserv</text><text x="526" y="66">script</text><text x="310" y="95">request body</text><text x="310" y="205">script output</text></g>
+<text x="94" y="121">writes fd 8</text><text x="94" y="231">reads fd 9</text><text x="526" y="121">reads stdin (0)</text><text x="526" y="231">writes stdout (1)</text><text x="310" y="148">close = end of input</text><text x="310" y="258">EOF = response done</text></g></svg></div>
+<p style="margin-top:14px">The child connects the pipes with <code>dup2()</code>, moves to the script's folder with <code>chdir()</code> and becomes the interpreter with <code>execve()</code>.</p></div>
+<div><div class="ref">src/cgi.cpp:76</div><pre><i>76</i>if (dup2(in, 0) == -1 || dup2(out, 1) == -1)
+<i>77</i>    std::exit(1);
+<i>78</i>size_t slash = script.rfind(&#x27;/&#x27;);
+<i>79</i>std::string dir = slash == std::string::npos ? &quot;.&quot; : script.substr(0, slash + 1);
+<i>80</i>std::string file = &quot;./&quot; + script.substr(slash + 1);
+<i>81</i>char *argv[] = { const_cast&lt;char *&gt;(interp.c_str()), const_cast&lt;char *&gt;(file.c_str()), nullptr };
+<i>82</i>signal(SIGPIPE, SIG_DFL);                   // the server ignores it, and that would survive execve
+<i>83</i>if (chdir(dir.c_str()) == -1)
+<i>84</i>    std::exit(1);
+<i>85</i>execve(interp.c_str(), argv, envp.data());
+<i>86</i>std::exit(1);                               // only reached if the interpreter can&#x27;t run</pre>
+<p style="margin-top:16px">The request reaches the script as environment variables such as <code>REQUEST_METHOD</code>, <code>QUERY_STRING</code>, <code>CONTENT_LENGTH</code> and <code>HTTP_*</code>. A chunked body has already been unchunked. <span class="ref">cgi.cpp:27</span></p>
+<p>The script prints headers, an empty line and a body. The server turns that into an HTTP response with a correct <code>Content-Length</code>. Output without a valid header section gives 502. <span class="ref">cgi.cpp:175</span></p>
+<p>Every way out goes through <code>stopCgi()</code>, which closes both pipes, then kills and reaps the script so that no zombie remains. <span class="ref">cgi.cpp:146</span></p></div>
+</div>
+</section>
+
+<section id="limits">
+<h2>Timeouts and limits</h2>
+<div class="three" style="margin-bottom:28px">
+<div><p class="big">10 s</p><p>without activity, then the client is dropped. <span class="ref">timeout.cpp:4</span></p></div>
+<div><p class="big">5 s</p><p>for a CGI script to finish, then it is killed and the client gets 504. <span class="ref">cgi.cpp:10</span></p></div>
+<div><p class="big">1 s</p><p>is the longest <code>epoll_wait()</code> sleeps, so timeouts are checked even when nothing happens. <span class="ref">main.cpp:87</span></p></div>
+</div>
+<table class="stack"><thead><tr><th>Limit</th><th>Value</th><th>When it is passed</th><th>Where</th></tr></thead><tbody>
+<tr><td>Request line and headers</td><td>8192 bytes</td><td>431</td><td><span class="ref">request_parser.cpp:25</span></td></tr>
+<tr><td>Body</td><td>from the config</td><td>413</td><td><span class="ref">request_parser.cpp:366</span></td></tr>
+<tr><td>Files in one upload form</td><td>20</td><td>413</td><td><span class="ref">upload_handler.cpp:24</span></td></tr>
+<tr><td>CGI scripts at once</td><td>64</td><td>503</td><td><span class="ref">cgi.cpp:11</span></td></tr>
+<tr><td>Draining after an early answer</td><td>2 s or 64 KB</td><td>connection closed</td><td><span class="ref">timeout.cpp:6</span></td></tr>
+<tr><td>File descriptors</td><td>set by the system</td><td>accepting pauses, then resumes at the next one-second check</td><td><span class="ref">server.cpp:23</span></td></tr>
+</tbody></table>
+<p style="margin-top:20px;max-width:75ch"><b>Why drain?</b> If the server closes a socket that still holds unread input, the kernel sends a reset that can destroy the error response before the client reads it. After an early answer the server therefore reads and discards a little input first. <span class="ref">request.cpp:27</span></p>
+</section>
+
+<section id="codes">
+<h2>Where each status code comes from</h2>
+<table class="stack"><thead><tr><th>Code</th><th>Cause</th><th>Decided in</th></tr></thead><tbody>
+<tr><td><b>200</b></td><td>File, index file, folder listing or CGI output</td><td><span class="ref">get_handler.cpp:22</span></td></tr>
+<tr><td><b>201</b></td><td>Upload stored. An existing file is never overwritten: <code>cat.png</code> becomes <code>cat_1.png</code></td><td><span class="ref">upload_storage.cpp:74</span></td></tr>
+<tr><td><b>204</b></td><td>File deleted</td><td><span class="ref">delete_handler.cpp:35</span></td></tr>
+<tr><td><b>301</b></td><td>Folder requested without its final <code>/</code></td><td><span class="ref">get_handler.cpp:53</span></td></tr>
+<tr><td><b>301, 302, 303, 307, 308</b></td><td><code>return</code> in the config</td><td><span class="ref">client.cpp:65</span></td></tr>
+<tr><td><b>400</b></td><td>Malformed request, <code>..</code> in the path, missing <code>Host</code> in HTTP/1.1, broken upload form</td><td><span class="ref">request_parser.cpp:196</span></td></tr>
+<tr><td><b>403</b></td><td>Unreadable file, folder with nothing to show, uploads disabled, or DELETE on a folder</td><td><span class="ref">get_handler.cpp:72</span></td></tr>
+<tr><td><b>404</b></td><td>No such file or script</td><td><span class="ref">get_handler.cpp:92</span></td></tr>
+<tr><td><b>405</b></td><td>The location does not allow this method. The <code>Allow</code> header lists those it does</td><td><span class="ref">client.cpp:67</span></td></tr>
+<tr><td><b>411</b></td><td>Upload without <code>Content-Length</code> or chunked encoding</td><td><span class="ref">post_checks.cpp:31</span></td></tr>
+<tr><td><b>413, 431</b></td><td>Body or headers too large</td><td><span class="ref">request_parser.cpp:367</span></td></tr>
+<tr><td><b>500</b></td><td>The upload could not be stored or the script could not be started</td><td><span class="ref">upload_handler.cpp:121</span></td></tr>
+<tr><td><b>501</b></td><td>Method other than GET, POST or DELETE, or an encoding other than chunked</td><td><span class="ref">request_parser.cpp:60</span></td></tr>
+<tr><td><b>502, 503, 504</b></td><td>CGI: invalid output, too many scripts, too slow</td><td><span class="ref">cgi.cpp:269</span></td></tr>
+<tr><td><b>505</b></td><td>HTTP version other than 1.0 or 1.1</td><td><span class="ref">request_parser.cpp:102</span></td></tr>
+</tbody></table>
+</section>
+
+<section id="sheet">
+<h2>Evaluation questions, with the line to open</h2>
+<p class="lead"><span>Start the server with <code>./webserv config/default.conf</code> from the repository root before running the commands.</span></p>
+<div id="qa">
+<details open><summary>Which function handles I/O multiplexing, and is there only one?</summary><div><p><code>epoll</code>. There is one <code>epoll_wait()</code> in the whole program and it is in the main loop. The kernel keeps the list of watched descriptors and returns only the ready ones, while <code>select()</code> and <code>poll()</code> receive the full list on every call. <span class="ref">main.cpp:87</span></p><div class="cmd"><pre>grep -rnE "epoll_wait|select\(|poll\(" src</pre></div></div></details>
+<details><summary>Does it watch for reading and writing at the same time?</summary><div><p>Yes. The same call watches all descriptors, some for reading and some for writing. A single client is registered for one direction at a time, because it either sends its request or receives its response. The switch happens when the response is ready. <span class="ref">client.cpp:158</span></p></div></details>
+<details><summary>Show the path from epoll to the read and write of a client.</summary><div><p><code>epoll_wait</code> <span class="ref">main.cpp:87</span>, then <code>client_()</code> <span class="ref">client.cpp:94</span>. For reading: <code>readRequest()</code> with one <code>recv()</code> <span class="ref">request.cpp:7</span>. For writing, on a later event: <code>sendResponse()</code> with one <code>send()</code> <span class="ref">response.cpp:99</span>. There is never more than one per client per event.</p></div></details>
+<details><summary>Are both 0 and -1 checked, and is the client removed?</summary><div><p>Yes. For <code>recv()</code>, 0 means closed and below 0 means failed <span class="ref">request.cpp:8</span>. For <code>send()</code>, <code>sent &lt;= 0</code> covers both <span class="ref">response.cpp:100</span>. In each case <code>drop_client()</code> stops its CGI, removes it from epoll, closes the socket and erases its state <span class="ref">client.cpp:23</span>.</p></div></details>
+<details><summary>Is errno checked after a read or write?</summary><div><p>No. The return value alone decides. <code>errno</code> is only used after calls such as <code>accept()</code>, <code>open()</code>, <code>epoll_wait()</code> and <code>fcntl()</code>.</p><div class="cmd"><pre>grep -n errno src/*.cpp</pre></div></div></details>
+<details><summary>Is anything read or written without going through epoll?</summary><div><p>Every socket and every CGI pipe goes through epoll. Regular disk files do not: Linux refuses them in epoll with <code>EPERM</code>, because they always count as ready. They are read and written directly, and a served file is loaded completely before it is sent. <span class="ref">file_utils.cpp:48</span></p></div></details>
+<details><summary>Can several sites share a port?</summary><div><p>Yes, if their <code>server_name</code> differs. The <code>Host</code> header chooses between them. Two servers with the same address and the same name are refused at startup. <span class="ref">config_parser.cpp:195</span></p><div class="cmd"><pre>curl --resolve second.local:8080:127.0.0.1 http://second.local:8080/</pre></div></div></details>
+<details><summary>Does the body limit work?</summary><div><p><code>/small-upload</code> accepts 1K. The first command fits exactly and gives 201, the second is one byte over and gives 413.</p><div class="cmd"><pre>head -c 1024 /dev/zero | curl -i --data-binary @- http://127.0.0.1:8080/small-upload</pre></div><div class="cmd"><pre>head -c 1025 /dev/zero | curl -i --data-binary @- http://127.0.0.1:8080/small-upload</pre></div></div></details>
+<details><summary>Can I upload a file, get it back and delete it?</summary><div><div class="cmd"><pre>curl -i -F "file=@README.md" http://127.0.0.1:8080/uploads</pre></div><div class="cmd"><pre>curl -s http://127.0.0.1:8080/uploads/README.md | diff - README.md &amp;&amp; echo identical</pre></div><div class="cmd"><pre>curl -i -X DELETE http://127.0.0.1:8080/uploads/README.md</pre></div></div></details>
+<details><summary>Can a request escape the root folder?</summary><div><p>A path with a <code>..</code> segment is refused with 400. The check runs after decoding, so <code>%2e%2e</code> is caught too. <span class="ref">request_parser.cpp:196</span></p><div class="cmd"><pre>curl -i --path-as-is http://127.0.0.1:8080/%2e%2e/etc/passwd</pre></div></div></details>
+<details><summary>What happens with an unknown method or complete nonsense?</summary><div><div class="cmd"><pre>curl -i -X UNKNOWN http://127.0.0.1:8080/</pre></div><div class="cmd"><pre>printf 'nonsense\r\n\r\n' | nc -N 127.0.0.1 8080</pre></div><p>The first gives 501, the second 400. The server keeps running.</p></div></details>
+<details><summary>Does an endless CGI script block the server?</summary><div><p>No. While the first command waits for its 504, the second answers at once.</p><div class="cmd"><pre>curl -i http://127.0.0.1:8080/cgi-bin/loop.py &amp;</pre></div><div class="cmd"><pre>curl -o /dev/null -w "%{http_code} in %{time_total}s\n" http://127.0.0.1:8080/</pre></div></div></details>
+<details><summary>Why does every response say Connection: close?</summary><div><p>The server uses one connection per request, which HTTP/1.1 allows when it is announced. It also keeps each client's state simple: nothing carries over from one request to the next.</p></div></details>
+<details><summary>How does it hold up under load?</summary><div><p>Run siege, then check that no connections or descriptors are left behind.</p><div class="cmd"><pre>siege -b -c25 -t15S http://127.0.0.1:8080/</pre></div><div class="cmd"><pre>ls /proc/$(pgrep -x webserv)/fd | wc -l</pre></div></div></details>
+</div>
+</section>
+
+<section id="lab">
+<h2>Test the running server from this page</h2>
+<p class="lead"><span>These buttons send real requests to the server that delivered this page. The upload test stores a small file and then deletes it. Redirects are followed by the browser, so they show the final page.</span></p>
+<p><button id="all">Run all tests</button></p><p id="labmsg" aria-live="polite"></p>
+<table class="stack"><thead><tr><th>Request</th><th>Shows</th><th>Expected</th><th>Received</th></tr></thead><tbody id="tests"></tbody></table>
+</section>
+
+<script>
+{
+const $=i=>document.getElementById(i),SRC={"src/client.cpp:85-91": ["int code = client.request.code;", "", "if (client.location && code == client.location->redirectCode)", "    return buildRedirectResponse(code, client.location->redirectTarget);", "if (code == 405 && client.location)", "    return buildMethodNotAllowedResponse(*client.location);", "return buildErrorResponse(code, errorPagesFor(client));"], "src/request_parser.cpp:363-373": ["void startBody(Request &request, RequestParser &parser)", "{", "    // the announced body is too big: refuse it before reading any of it", "    if (parser.contentLength > parser.maxBodySize)", "        fail(request, parser, 413);", "    else if (parser.chunked)", "        parser.stage = ParseStage::chunk_size;", "    else if (parser.contentLength > 0)", "        parser.stage = ParseStage::request_body;", "    else", "        parser.stage = ParseStage::done;"], "src/request_parser.cpp:196-200": ["if (!percentDecode(target.substr(0, question), path) || hasDotDotSegment(path))", "{", "    fail(request, parser, 400);", "    return true;", "}"], "src/cgi.cpp:132-137": ["epoll_event ev{};", "ev.events = 0;                              // only HUP/ERR get through: a disconnect is noticed, nothing is read", "ev.data.fd = clientFd;", "return epoll_ctl(poll_fd, EPOLL_CTL_MOD, clientFd, &ev) != -1", "    && watchPipe(cgi.outFd, EPOLLIN, clientFd, poll_fd)", "    && watchPipe(cgi.inFd, EPOLLOUT, clientFd, poll_fd);"], "src/client.cpp:23-32": ["void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients)", "{", "    auto found = clients.find(fd);", "    if (found != clients.end())", "        stopCgi(found->second.cgi, poll_fd);    // kill its script, close its pipes", "    epoll_ctl(poll_fd, EPOLL_CTL_DEL, fd, nullptr);", "    close(fd);", "    g_closedThisRound.insert(fd);", "    clients.erase(fd);", "}"], "src/cgi.cpp:95-102": ["std::cout.flush();                          // the child would inherit unwritten log lines", "cgi.pid = fork();", "if (cgi.pid == 0)", "    cgiChild(in[0], out[1], interp, script, env);", "close(in[0]);                               // the child's ends; read() on out[0] only", "close(out[1]);                              // sees EOF once every write end is closed", "cgi.inFd = in[1];", "cgi.outFd = out[0];"], "src/cgi.cpp:276-280": ["for (auto &entry : clients)", "    if (entry.second.cgi.pid != -1 && now - entry.second.cgi.start > CGI_TIMEOUT)", "        expired.push_back(entry.first);", "for (int fd : expired)", "    cgiRespond(clients[fd], fd, buildErrorResponse(504, errorPagesFor(clients[fd])), poll_fd, clients);"], "src/client.cpp:158-159": ["if (!set_events(poll_fd, fd, EPOLLOUT))", "    drop_client(poll_fd, fd, clients);"], "src/server.cpp:38-42": ["epoll_event client_event{};", "client_event.events = EPOLLIN;", "client_event.data.fd = client_fd;", "", "if (epoll_ctl(poll_fd, EPOLL_CTL_ADD, client_fd, &client_event))"], "src/client.cpp:57-60": ["client.server = findServer(*client.listener, hostHeader);", "client.location = findLocation(*client.server, client.request.gpath);", "client.parser.maxBodySize = client.location ? client.location->maxBodySize", "                                            : client.server->maxBodySize;"], "src/response.cpp:99-107": ["ssize_t sent = send(fd, unsentData, unsentSize, 0);", "if (sent <= 0)", "    return SendResult::failed;", "", "client.bytesSent += sent;", "", "if (client.bytesSent == client.responseBuffer.size())", "    return SendResult::finished;", "return SendResult::in_progress;"], "src/cgi.cpp:164-170": ["ssize_t n = 0;", "if (cgi.bodySent < body.size())", "    n = write(cgi.inFd, body.data() + cgi.bodySent, body.size() - cgi.bodySent);", "if (n > 0)", "    cgi.bodySent += n;", "if (n <= 0 || cgi.bodySent == body.size())", "    closePipe(cgi.inFd, poll_fd);           // errno must not be checked after read/write"], "src/upload_storage.cpp:74-80": ["int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);", "if (fd == -1)", "{", "    if (errno == EEXIST)", "        continue;       // name taken: try the next number", "    return false;       // any other reason (no permission, disk full, ...)", "}"], "src/delete_handler.cpp:26-32": ["if (isDirectory(path))", "    return buildErrorResponse(403, pages);      // only files can be deleted", "if (!isRegularFile(path))", "    return buildErrorResponse(404, pages);", "", "if (std::remove(path.c_str()) != 0)", "    return buildErrorResponse(403, pages);"], "src/client.cpp:176-178": ["client.draining = true;", "touch(client);  // starts the drain deadline", "if (!set_events(poll_fd, fd, EPOLLIN))"], "src/client.cpp:62-69": ["// a redirect answers every method; otherwise the location must allow the method", "int status = 200;", "if (client.location && client.location->redirectCode != 0)", "    status = client.location->redirectCode;", "else if (client.location && !allowsMethod(*client.location, client.request.method))", "    status = 405;", "else if (client.request.method == \"POST\" && !isCgi(client.location, client.request.gpath))", "    status = checkPost(client.request, client.location);   // post_checks.cpp; CGI scripts take POST without upload_store"], "src/get_handler.cpp:86-92": ["std::string path = pathOnDisk(*location, request.gpath);", "", "if (isDirectory(path))", "    return serveDirectory(*location, request, path, pages);", "if (isRegularFile(path))", "    return serveFile(path, pages);", "return buildErrorResponse(404, pages);"], "src/client.cpp:120-125": ["ReadResult read = readRequest(fd, client);", "if (read != ReadResult::received)", "{", "    drop_client(poll_fd, fd, clients);", "    return;", "}"], "src/request_parser.cpp:180-184": ["int code = checkMethod(method);", "if (code == 200)", "    code = checkTarget(target);", "if (code == 200)", "    code = checkVersion(version);"], "src/cgi.cpp:261-269": ["ssize_t n = read(fd, buf, sizeof(buf));", "if (n > 0)", "{", "    cgi.output.append(buf, n);", "    touch(it->second);                      // the script is still working for this client", "    return;", "}", "std::string response = n == 0 ? cgiResponse(cgi.output) : \"\";   // EOF: build it; read error: invalid", "cgiRespond(it->second, it->first, response.empty() ? buildErrorResponse(502, errorPagesFor(it->second)) : response, poll_fd, clients);"]},FILES=["cgi-bin/crash.py", "cgi-bin/echo.py", "cgi-bin/form.py", "cgi-bin/hello.py", "cgi-bin/info.php", "cgi-bin/info.pl", "cgi-bin/info.py", "cgi-bin/info.sh", "cgi-bin/loop.py", "www/about.html", "www/docs/index.html", "www/docs/page2.html", "www/files/big.txt", "www/files/data.json", "www/files/hello world.txt", "www/files/logo.svg", "www/files/nested/deep.txt", "www/files/notes.txt", "www/images/logo.svg", "www/index.html", "www/private/secret.txt", "www/script.js", "www/second.html", "www/style.css", "www/upload.html", "www/uploads/.gitkeep", "www/how-it-works.html"];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const snip=r=>{const[f,l]=r.split(/:(?=\d)/);let n=+l.split('-')[0];return `<div class="ref">${f}:${n}</div><pre>`+SRC[r].map(x=>`<i>${n++}</i>${esc(x)}`).join('\n')+'</pre>'};
+
+/* ---------- map ---------- */
+const E={acc:'M110 94V180',rcv:'M290 94V180',prs:'M290 180V290',rte:'M290 290V390',bad:'M290 290H480L540 230',
+rE:'M290 390H350L510 230H540',rG:'M290 390H350L430 310H540',rP:'M290 390H540',rD:'M290 390H350L430 470H540',rC:'M290 390H350L510 550H540',
+qE:'M540 230H600L760 390',qG:'M540 310H680L760 390',qP:'M540 390H760',qD:'M540 470H680L760 390',
+run:'M540 550H900',pipe:'M900 550V180',ev:'M900 94V180',cq:'M900 180L820 260V330L760 390',arm:'M760 390V94',
+scan:'M640 94V180',sq:'M640 180L700 240V330L760 390',snd:'M1050 94V180',cls:'M1050 180V420',drn:'M1130 94V300',dc:'M1130 300V340L1050 420'};
+const N={accept:[110,180,'accept','server.cpp',0,34,'middle'],recv:[290,180,'recv','request.cpp',20,0],parse:[290,290,'parse','request_parser.cpp',-20,0,'end'],route:[290,390,'route','routing.cpp',-20,0,'end'],
+early:[540,230,'error / redirect','',4,-20],get:[540,310,'GET','',4,-20],post:[540,390,'POST upload','',4,-20],del:[540,470,'DELETE','',4,-20],cgi:[540,550,'CGI fork','',4,-20],
+queue:[760,390,'response','ready',20,8],script:[900,550,'script','child process',20,0],ev:[900,180,'pipes','cgi.cpp',20,0],scan:[640,180,'timeouts','',18,0],send:[1050,180,'send','',18,0],drain:[1130,300,'drain','',18,6],close:[1050,420,'close','client.cpp',20,4]};
+$('map').innerHTML=Object.entries(E).map(([k,d])=>`<path class="t" id="E${k}" d="${d}"/>`).join('')+
+`<rect x="20" y="40" width="1180" height="54" fill="var(--ink)"/><text x="40" y="74" style="fill:var(--bg);font-size:23px">epoll_wait()</text><text x="1180" y="74" text-anchor="end" style="fill:var(--bg);font-weight:400">the only place the server waits</text>`+
+Object.entries(N).map(([k,[x,y,t,s,dx,dy,a]])=>`<circle class="n" id="N${k}" cx="${x}" cy="${y}" r="12"/><text x="${x+dx}" y="${y+dy+(s?-2:5)}" text-anchor="${a||'start'}">${t}</text>`+(s?`<text class="s" x="${x+dx}" y="${y+dy+18}" text-anchor="${a||'start'}">${s}</text>`:'')).join('')+'<circle id="dot" r="11" cx="110" cy="67"/>';
+
+/* ---------- rides: n node, v edges (- = backwards), t title, d text, y syscall, r source, w watched fds, m memory ---------- */
+const L={3:'IN'},IN={...L,6:'IN'},OUT={...L,6:'OUT'},CG={...L,6:'',8:'OUT',9:'IN'};
+const accept=()=>({n:'accept',v:['acc'],t:'A connection arrives',d:'The listening socket is ready. The server accepts one connection, makes it non-blocking and registers it for reading. A new Client object remembers its state.',y:'accept(3) = 6',r:'src/server.cpp:38-42',w:IN,m:{'parser.stage':'request_line',requestBuffer:'empty'}});
+const recv=(b,x)=>({n:'recv',v:['-acc','rcv'],t:'Bytes arrive',d:x||'The client socket is readable. One recv() appends up to 4096 bytes to this client\'s buffer. If the request were incomplete, the handler would return to epoll_wait() and continue at the next event.',y:`recvfrom(6, …, 4096) = ${b}`,r:'src/client.cpp:120-125',w:IN,m:{'parser.stage':'request_line',requestBuffer:b+' bytes'}});
+const parse=(m,p,x,q)=>({n:'parse',v:['prs'],t:'Request line and headers',d:x||'The parser checks the method, path, version and every header. Then it pauses at headers_done so the server can decide who handles the request.',r:'src/request_parser.cpp:180-184',w:IN,m:{'parser.stage':'headers_done','request.method':m,'request.gpath':p,...q}});
+const route=(l,x,m,s)=>({n:'route',v:['rte'],t:'Choose server and location',d:x,r:s||'src/client.cpp:57-60',w:IN,m:{server:'localhost:8080',location:l,...m}});
+const queue=(e,b,x)=>({n:'queue',v:[e],t:'The response is ready, but not sent yet',d:'The complete response is stored in memory. The server now asks epoll to report when this socket can be written to.',y:'epoll_ctl(5, EPOLL_CTL_MOD, 6, EPOLLOUT) = 0',r:'src/client.cpp:158-159',w:OUT,m:{responseBuffer:b+' bytes',bytesSent:0,...x}});
+const send=(b,x)=>({n:'send',v:['-arm','snd'],t:'Send',d:'The socket is writable. One send() hands the kernel as much as it accepts. If some is left, bytesSent remembers the position and the next event continues there.',y:`sendto(6, …, ${b}) = ${b}`,r:'src/response.cpp:99-107',w:OUT,m:{responseBuffer:b+' bytes',bytesSent:b,...x}});
+const close=(v,x)=>({n:'close',v,t:'Close and forget',d:x||'Everything is sent. The socket leaves epoll, is closed and its Client object is erased. The server is back where it started.',y:'epoll_ctl(5, EPOLL_CTL_DEL, 6), close(6) = 0',r:'src/client.cpp:23-32',w:L,m:{'Client 6':'erased'}});
+const drained=b=>[send(b,{drainAfterSend:'true'}),{n:'drain',v:['-snd','drn'],t:'Drain before closing',d:'The request was answered early, so the client may still be sending. The server discards input until the client closes, for at most 2 seconds or 64 KB. Closing at once could destroy the response in transit.',y:'recvfrom(6, "", 4096) = 0',r:'src/client.cpp:176-178',w:IN,m:{draining:'true'}},close(['dc'],'The client closed its side, so recv() returned 0. Now the socket can be closed safely.')];
+const refuse=(b,code,fail)=>[{n:'early',v:[fail?'bad':'rE'],t:'Answer early: '+code,d:/^30/.test(code)?'The redirect needs no body and no file. The answer contains a Location header with the target from the config.':'The body is not needed for this answer. The server uses the configured error page, then errors/<code>.html, then a generated page.',r:'src/client.cpp:85-91',w:IN,m:{'request.code':code,'parser.stage':'failed'}},{...queue('qE',b,{drainAfterSend:'true'})},...drained(b)];
+const fork=(q)=>[{n:'cgi',v:['rC'],t:'Start the script',d:'Two pipes are created and the server forks. The child becomes the Python interpreter. The parent keeps one end of each pipe and never waits for the child here.',y:'pipe2([7, 8]), pipe2([9, 10]), clone(…) = pid',r:'src/cgi.cpp:95-102',w:IN,m:{'cgi.pid':'the child',"cgi.inFd":8,"cgi.outFd":9}},
+{n:'script',v:['run'],t:'Pause the client, watch the pipes',d:'The client socket is now watched for nothing but errors. The pipes take its place in epoll. The server goes back to waiting and can serve everyone else.',y:'epoll_ctl(5, EPOLL_CTL_MOD, 6, events=0) = 0',r:'src/cgi.cpp:132-137',w:CG,m:{'cgi.bodySent':'0 of '+q,'cgi.output':'empty'}}];
+const cin=(y,b)=>({n:'ev',v:['pipe'],t:'Give the script its input',d:b?'The stdin pipe is writable, so the request body goes in. Closing the pipe tells the script that the input is complete.':'This request has no body, so the pipe is closed straight away and the script sees the end of its input.',y,r:'src/cgi.cpp:164-170',w:{...L,6:'',9:'IN'},m:{'cgi.bodySent':b+' of '+b,'cgi.inFd':'-1 (closed)'}});
+const R=[
+['g','G','GET a page','GET /',[accept(),recv(79),parse('GET','/'),route('/','The Host header selects the server and the path selects the location. This one allows GET, so the request continues.'),
+{n:'get',v:['rG'],t:'Find the file',d:'The path becomes www/ on disk, which is a folder. Its index file is index.html, so that file is read and wrapped in a 200 response.',y:'openat("www//index.html", O_RDONLY) = 7',r:'src/get_handler.cpp:86-92',w:IN,m:{'path on disk':'www/','parser.stage':'done'}},queue('qG',2728),send(2728),close(['cls'])]],
+['p','P','Upload a file','POST /uploads',[accept(),recv(393),parse('POST','/uploads'),route('/uploads','The location allows POST, has an upload folder and permits 10 MB. Only now does the server go on to read the body.',{'parser.maxBodySize':'10485760'},'src/client.cpp:62-69'),
+{n:'post',v:['rP'],t:'Store the file',d:'The form is split at its boundary and the folder part of the file name is removed. O_EXCL makes open() fail if the name is taken, so an upload never overwrites another file.',y:'openat("www/uploads/demo.txt", O_WRONLY|O_CREAT|O_EXCL) = 7',r:'src/upload_storage.cpp:74-80',w:IN,m:{'request.body':'freed afterwards','parser.stage':'done'}},queue('qP',117),send(117),close(['cls'])]],
+['d','D','Delete a file','DELETE /uploads/demo.txt',[accept(),recv(98),parse('DELETE','/uploads/demo.txt'),route('/uploads','This location lists DELETE in its methods. In most other locations the same request would get 405.'),
+{n:'del',v:['rD'],t:'Remove the file',d:'Only regular files can be deleted: a folder gives 403 and a missing file 404. Success is 204, a response without a body.',y:'unlink("www/uploads/demo.txt") = 0',r:'src/delete_handler.cpp:26-32',w:IN,m:{'path on disk':'www/uploads/demo.txt','parser.stage':'done'}},queue('qD',46),send(46),close(['cls'])]],
+['c','C','Run a script','POST /cgi-bin/info.py',[accept(),recv(180),parse('POST','/cgi-bin/info.py',0,{'request.query':'x=1'}),route('/cgi-bin','This location maps .py to /usr/bin/python3, so the file will be run instead of downloaded.'),...fork(12),cin('write(8, "name=webserv", 12) = 12',12),
+{n:'ev',v:['-ev','ev'],t:'Collect the output',d:'Each event reads up to 4096 bytes. When read() returns 0, the script has closed its output. The server checks the headers, builds the response and reaps the child.',y:'read(9, …) = 0, wait4(pid)',r:'src/cgi.cpp:261-269',w:L,m:{'cgi.output':'complete','cgi.pid':'-1 (reaped)'}},queue('cq',144),send(144),close(['cls'])]],
+['c','C','Script that never ends','GET /cgi-bin/loop.py',[accept(),recv(94),parse('GET','/cgi-bin/loop.py'),route('/cgi-bin','The .py extension is mapped to an interpreter, so this is a CGI request.'),...fork(0),cin('close(8) = 0',0),
+{n:'scan',v:['-ev','scan'],t:'Five seconds later: time is up',d:'The script loops forever, but the server does not wait for it. Once a second the main loop checks how long each script has run. This one is killed and reaped, and the client will get 504.',y:'kill(pid, SIGKILL) = 0, wait4(pid)',r:'src/cgi.cpp:276-280',w:L,m:{'cgi.pid':'-1 (reaped)','request answered with':504}},queue('sq',151),send(151),close(['cls'])]],
+['e','R','Redirect','GET /old',[accept(),recv(82),parse('GET','/old'),route('/old','This location contains return 302 /about.html. A redirect applies to every method and is checked first.',{},'src/client.cpp:62-69'),...refuse(191,'302 Found')]],
+['e','!','Method not allowed','GET /post-only/',[accept(),recv(89),parse('GET','/post-only/'),route('/post-only','This location only allows POST, so the server answers 405 and adds Allow: POST.',{},'src/client.cpp:62-69'),...refuse(439,'405 Method Not Allowed')]],
+['e','!','Body too large','POST /small-upload',[accept(),recv(2806),parse('POST','/small-upload',0,{'Content-Length':2643}),route('/small-upload','The limit here is 1K and the client announced 2643 bytes. The size is checked before any of the body is used.',{'parser.maxBodySize':1024},'src/request_parser.cpp:363-373'),...refuse(423,'413 Content Too Large')]],
+['e','!','Path attack','GET /../etc/passwd',[accept(),recv(92),{...parse('–','–','The decoded path contains a ".." segment that could leave the root folder. The parser refuses it, and the request never reaches the router or the disk.'),r:'src/request_parser.cpp:196-200',t:'Refused by the parser',m:{'parser.stage':'failed','request.code':400}},...refuse(405,'400 Bad Request',1)]]];
+const WHAT={3:'listening socket',6:'client',8:'pipe to script stdin',9:'pipe from script stdout'};
+let cur=0,st=0,timer=0,raf=0;const still=matchMedia('(prefers-reduced-motion:reduce)');
+$('pick').innerHTML=R.map((r,i)=>`<button class="${r[0]}" data-i="${i}" aria-pressed="false"><span class="b">${r[1]}</span>${r[2]}</button>`).join('');
+const move=(vs,to)=>{cancelAnimationFrame(raf);const dot=$('dot'),put=(x,y)=>{dot.setAttribute('cx',x);dot.setAttribute('cy',y)};
+ if(still.matches||!vs)return put(to[0],to[1]);
+ const seg=vs.map(v=>{const p=$('E'+v.replace('-','')),l=p.getTotalLength();return[p,l,v[0]=='-']}),tot=seg.reduce((a,s)=>a+s[1],0),dur=Math.min(1100,450+tot);let t0;
+ const f=t=>{t0??=t;let q=Math.min(1,(t-t0)/dur);let d=(q<.5?2*q*q:1-2*(1-q)*(1-q))*tot;for(const[p,l,b]of seg){if(d<=l||p==seg.at(-1)[0]){const k=p.getPointAtLength(b?l-d:d);put(k.x,k.y);break}d-=l}if(q<1)raf=requestAnimationFrame(f);else put(to[0],to[1])};raf=requestAnimationFrame(f)};
+const show=anim=>{const[c,,,req,S]=R[cur],s=S[st],m=$('map');$('sim').className='sim '+c;
+ document.querySelectorAll('#pick button').forEach((b,i)=>b.setAttribute('aria-pressed',i==cur));
+ m.querySelectorAll('.t,.n').forEach(e=>e.classList.remove('on','was'));
+ S.slice(0,st+1).forEach((x,i)=>{const k=i==st?'on':'was';x.v.forEach(v=>$('E'+v.replace('-','')).classList.add(k));$('N'+x.n).classList.add(k)});
+ $('info').innerHTML=`<p><code>${esc(req)}</code></p><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p>${s.y?`<p><code>${esc(s.y)}</code></p>`:''}${snip(s.r)}`;
+ $('fds').innerHTML=Object.entries(s.w).map(([f,w])=>`<tr><td>${f}</td><td>${WHAT[f]}</td><td class="w ${w?'':'off'}">${w?'EPOLL'+w:'only errors'}</td></tr>`).join('');
+ $('mem').innerHTML=Object.entries(s.m).map(([k,v])=>`<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join('');
+ $('cnt').textContent=`Step ${st+1} of ${S.length}`;$('prev').disabled=!st;$('next').disabled=st==S.length-1;
+ move(anim&&s.v,N[s.n]);const bx=$('mapbox');bx.scrollTo({left:N[s.n][0]/1220*m.clientWidth-bx.clientWidth/2,behavior:still.matches?'auto':'smooth'})};
+const stop=()=>{clearInterval(timer);timer=0;$('play').textContent='Play'};
+const step=d=>{const n=st+d;if(n<0||n>=R[cur][4].length)return stop();st=n;show(d>0)};
+$('pick').onclick=e=>{const b=e.target.closest('button');if(b){stop();cur=+b.dataset.i;st=0;show(1)}};
+$('next').onclick=()=>{stop();step(1)};$('prev').onclick=()=>{stop();step(-1)};
+$('play').onclick=()=>{if(timer)return stop();if(st==R[cur][4].length-1){st=0;show(1)}$('play').textContent='Pause';timer=setInterval(()=>step(1),3800)};
+st=4;show(0);
+
+/* ---------- parser ---------- */
+const REQ='POST /uploads/chunked.txt HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nhello \r\n7\r\nupload\n\r\n0\r\n\r\n';
+const ST=['request_line','request_header','headers_done','chunk_size','chunk_data','chunk_trailer','done'];
+const feed=buf=>{let s=0,o=0,body='',size=0,seen=new Set([0]);for(;;){if(s==6)break;if(s==2){s=3;seen.add(3);continue}
+ if(s==4){if(buf.length-o<size+2)break;body+=buf.substr(o,size);o+=size+2;s=3}
+ else{const e=buf.indexOf('\r\n',o);if(e<0)break;const line=buf.slice(o,e);o=e+2;
+  if(s==0)s=1;else if(s==1){if(!line)s=2}else if(s==3){size=parseInt(line,16);s=size?4:5}else if(s==5&&!line)s=6}
+ seen.add(s)}return{s,o,body,size,seen}};
+const vis=s=>esc(s).replace(/\r\n/g,'\\r\\n\n').replace(/([^n])\n(?=\\r)/g,'$1\\n').replace(/\r$/,'\\r');
+const SAY=(p,n)=>[n?'Waiting for the end of the request line.':'Connected. Nothing has arrived yet.','Reading one header at a time. The empty line ends them.','','Waiting for a chunk size, written in hexadecimal.',`Waiting for ${p.size} bytes of data and the \\r\\n after them.`,'Size 0 was the last chunk. Waiting for the final empty line.','Complete. The upload handler gets the plain, unchunked body.'][p.s];
+$('feed').max=REQ.length;
+const feedDraw=()=>{const n=+$('feed').value,p=feed(REQ.slice(0,n));$('fn').textContent=`${n} of ${REQ.length}`;
+ $('bytes').innerHTML=`<span class="eat">${vis(REQ.slice(0,p.o))}</span><span class="hold">${vis(REQ.slice(p.o,n))}</span><span class="no">${vis(REQ.slice(n))}</span>`;
+ $('stages').innerHTML=ST.map((s,i)=>`<li class="${i==p.s?'on':p.seen.has(i)?'was':''}">${s}</li>`).join('');$('say').textContent=SAY(p,n);$('sofar').textContent=JSON.stringify(p.body)};
+$('feed').oninput=feedDraw;$('feed').value=102;feedDraw();
+
+/* ---------- router: same rules as routing.cpp, request_parser.cpp and the handlers ---------- */
+const loc=(path,root,methods,o={})=>({path,root,methods,max:1048576,...o}),up={store:'www/uploads'};
+const CONF=[{name:'localhost',locs:[loc('/','www',['GET'],{index:'index.html'}),loc('/files','www/files',['GET'],{auto:1}),loc('/private','www/private',['GET']),loc('/uploads','www/uploads',['GET','POST','DELETE'],{auto:1,...up,max:10485760}),loc('/small-upload','www/uploads',['POST'],{...up,max:1024}),loc('/post-only','www/uploads',['POST'],up),loc('/old','',['GET'],{ret:[302,'/about.html']}),loc('/cgi-bin','cgi-bin',['GET','POST'],{cgi:{'.py':'/usr/bin/python3','.pl':'/usr/bin/perl','.sh':'/bin/sh'}})]},{name:'second.local',locs:[loc('/','www',['GET'],{index:'second.html'})]}];
+CONF.forEach(s=>s.locs.sort((a,b)=>b.path.length-a.path.length));
+const isFile=p=>FILES.includes(p),isDir=p=>FILES.some(f=>f.startsWith(p.replace(/\/*$/,'/')));
+const decide=(method,host,target,size)=>{const T=[],add=(a,b)=>T.push([a,b]),end=(code,why)=>({T,code,why});
+ if(!/^[!#$%&'*+\-.^_`|~\w]+$/.test(method))return end(400,'The method is malformed.');
+ if(!['GET','POST','DELETE'].includes(method))return end(501,'The parser only knows GET, POST and DELETE.');
+ if(target[0]!='/'||/[\x00-\x20\x7f]/.test(target))return end(400,'The path must start with / and contain no spaces.');
+ const raw=target.split('?')[0];let path;
+ if(/%(?![0-9a-f]{2})/i.test(raw)||/%([01][0-9a-f]|7f)/i.test(raw))return end(400,'The path contains a broken or forbidden % escape.');
+ try{path=decodeURIComponent(raw)}catch{return end(400,'This page cannot decode that escape. The server treats it as raw bytes.')}
+ if(path.split('/').includes('..'))return end(400,'A ".." segment is refused.');
+ path=path.replace(/\/+/g,'/');add('Parser',`path is ${path}`);
+ const h=(host[0]=='['?host.replace(/\].*/,']'):host.split(':')[0]).toLowerCase(),hit=CONF.find(s=>s.name==h),srv=hit||CONF[0];
+ add('Server',hit?`server_name ${srv.name} matches the Host header`:`no server_name matches "${h}", so the first server is used: ${srv.name}`);
+ const l=srv.locs.find(l=>path.startsWith(l.path)&&(path.length==l.path.length||l.path.endsWith('/')||path[l.path.length]=='/'));
+ add('Location',`${l.path} is the longest matching prefix`);
+ if(l.ret)return end(l.ret[0],`Redirect to ${l.ret[1]}.`);
+ if(!l.methods.includes(method))return end(405,`Only ${l.methods.join(', ')} allowed here.`);
+ add('Method',`${method} is allowed`);
+ const ext=(path.match(/\.[^./]*$/)||[''])[0],interp=l.cgi&&l.cgi[ext];
+ if(method=='POST'){if(!interp&&!l.store)return end(403,'This location has no upload_store.');
+  if(size>l.max)return end(413,`${size} bytes is over the limit of ${l.max}.`);add('Body',`${size} bytes, the limit is ${l.max}`)}
+ const rest=path.slice(l.path.length),disk=l.root+(rest[0]=='/'?rest:'/'+rest);add('Path on disk',disk);
+ if(interp)return isFile(disk)?end('CGI',`${interp} runs the script, and the script's output decides the status.`):end(404,'The script does not exist.');
+ if(method=='POST')return end(201,`Stored in ${l.store}, under a new name if this one is taken.`);
+ if(method=='DELETE')return isDir(disk)?end(403,'Folders cannot be deleted.'):isFile(disk)?end(204,'The file is deleted.'):end(404,'There is no such file.');
+ if(isDir(disk)){if(!path.endsWith('/'))return end(301,`A folder needs a final slash: ${path}/`);
+  if(l.index&&isFile(disk.replace(/\/*$/,'/')+l.index))return end(200,`The index file ${l.index} is sent.`);
+  return l.auto?end(200,'autoindex is on, so a listing is generated.'):end(403,'No index file, and autoindex is off.')}
+ return isFile(disk)?end(200,'The file is sent.'):end(404,'There is no such file.')};
+const routeDraw=()=>{const r=decide($('rm').value,$('rh').value,$('rp').value,+$('rb').value||0),c=r.code=='CGI'?'c':r.code>=300?'e':{GET:'g',POST:'p',DELETE:'d'}[$('rm').value];
+ $('trail').innerHTML=r.T.map(([a,b])=>`<li><b>${a}</b><span>${esc(b)}</span></li>`).join('')+`<li class="end ${c}"><span class="code">${r.code}</span><span style="font-size:20px;align-self:center">${esc(r.why)}</span></li>`;$('rb').disabled=$('rm').value!='POST'};
+const EG=[['GET','localhost:8080','/files/notes.txt'],['GET','localhost:8080','/docs'],['GET','second.local:8080','/'],['GET','localhost:8080','/filesystem'],['GET','localhost:8080','/private/'],['POST','localhost:8080','/small-upload',1025],['GET','localhost:8080','/%2e%2e/etc/passwd'],['POST','localhost:8080','/cgi-bin/echo.py',100],['DELETE','localhost:8080','/index.html']];
+$('eg').innerHTML=EG.map((x,i)=>`<button type="button" data-i="${i}">${x[0]} ${x[1]=='second.local:8080'?'second.local':''}${x[2]}</button>`).join('');
+$('eg').onclick=e=>{const x=EG[e.target.dataset.i];if(x){$('rm').value=x[0];$('rh').value=x[1];$('rp').value=x[2];if(x[3])$('rb').value=x[3];routeDraw()}};
+$('rf').oninput=routeDraw;routeDraw();
+
+/* ---------- copy buttons ---------- */
+document.querySelectorAll('.cmd').forEach(c=>{const b=document.createElement('button'),p=c.querySelector('pre');b.textContent='Copy';b.onclick=async()=>{try{await navigator.clipboard.writeText(p.textContent);b.textContent='Copied'}catch{getSelection().selectAllChildren(p);b.textContent='Selected'}setTimeout(()=>b.textContent='Copy',1500)};c.append(b)});
+
+/* ---------- live tests ---------- */
+let stored='/uploads/flow-test.txt';const txt='sent from the explainer page';
+const TS=[['GET','/','Index file of a folder',200],['GET','/docs','301 to /docs/, then the page',200,{end:'/docs/'}],['GET','/files/','Folder listing',200],['GET','/old','302 to /about.html, then the page',200,{end:'/about.html'}],
+['GET','/private/','No index, listing off',403],['GET','/does-not-exist','Custom error page',404],['GET','/post-only/','Method not allowed here',405],['PUT','/','Method the server does not support',501],
+['POST','/small-upload','1025 bytes, one over the limit',413,{body:'x'.repeat(1025)}],['POST','/uploads/flow-test.txt','Store a file',201,{body:txt,save:1}],['GET',()=>stored,'Get the same bytes back',200,{same:1}],['DELETE',()=>stored,'Delete it',204],['DELETE',()=>stored,'It is gone',404],
+['GET','/cgi-bin/hello.py','Python CGI',200],['POST','/cgi-bin/echo.py','CGI with a body and its own status',201,{body:'hello'}],['GET','/cgi-bin/crash.py','CGI that fails before printing',502],['GET','/cgi-bin/loop.py','Endless CGI, stopped after 5 s. Another request is answered meanwhile',504,{side:1}]];
+$('tests').innerHTML=TS.map((t,i)=>`<tr><td><code>${t[0]} ${typeof t[1]=='string'?t[1]:'the uploaded file'}</code></td><td>${t[2]}</td><td>${t[3]}</td><td id="T${i}">not run</td></tr>`).join('');
+const http=/^https?:$/.test(location.protocol);
+if(!http){$('all').disabled=true;$('labmsg').textContent='This page was opened as a file. Start ./webserv and open http://127.0.0.1:8080/how-it-works.html to use the live tests.'}
+$('all').onclick=async()=>{$('all').disabled=true;let good=0;$('labmsg').textContent='Running. The last test takes about 5 seconds.';
+ for(const[i,[method,p,,want,o={}]]of TS.entries()){const c=$('T'+i);c.className='';c.textContent='…';try{
+  const t0=performance.now(),q=fetch(typeof p=='string'?p:p(),{method,body:o.body,cache:'no-store'});let extra='',ok=true;
+  if(o.side){await new Promise(r=>setTimeout(r,300));const a=performance.now();const z=await fetch('/',{cache:'no-store'});await z.text();const pend=await Promise.race([q.then(()=>0),Promise.resolve(1)]);extra=`, other request ${Math.round(performance.now()-a)} ms`;ok=z.ok&&!!pend}
+  const r=await q,b=await r.text();if(o.end)ok=r.redirected&&new URL(r.url).pathname==o.end;if(o.same)ok=b==txt;
+  if(o.save){const m=b.match(/^Stored .*\/([^/\n]+)/);if(m)stored='/uploads/'+encodeURIComponent(m[1])}
+  ok=ok&&r.status==want;good+=ok;c.className=ok?'ok':'bad';c.textContent=`${r.status} ${ok?'passed':'failed'}, ${Math.round(performance.now()-t0)} ms${extra}`}catch{c.className='bad';c.textContent='no response'}}
+ $('labmsg').textContent=`${good} of ${TS.length} passed.`+(good<TS.length?' The tests expect webserv with config/default.conf.':'');$('all').disabled=false};
+}
+</script>
+</body>
+</html>

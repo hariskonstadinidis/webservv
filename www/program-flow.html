@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>webserv, step by step</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --ink: #1d2330;
+    --muted: #5b6475;
+    --line: #9aa3b2;
+    --done: #2f6fdb;
+    --done-bg: #e8f0fd;
+    --err: #8a5a00;
+    --err-bg: #fdf3df;
+    --opt: #8b5cf6;
+    --opt-bg: #f1ebfe;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 40px 60px;
+    background: var(--bg); color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  code, .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 12.5px; }
+
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 28px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  .sw { width: 18px; height: 14px; border-radius: 3px; border: 2px solid; display: inline-block; }
+
+  section {
+    background: #fff; border: 1px solid #e1e4ea; border-radius: 10px;
+    padding: 18px 20px 22px; margin-bottom: 22px;
+  }
+  section > h2 {
+    margin: 0 0 14px; font-size: 13px; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--muted);
+  }
+
+  /* boxes */
+  .box {
+    border: 2px solid var(--done); background: var(--done-bg);
+    border-radius: 8px; padding: 8px 11px; min-width: 150px; max-width: 290px;
+  }
+  .box b { display: block; font-size: 13.5px; }
+  .box small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .box.err  { border-color: var(--err);  background: var(--err-bg); }
+  .box.opt  { border-color: var(--opt);  background: var(--opt-bg); border-style: dotted; }
+  .box.opt b { color: var(--opt); }
+  .box.decision { border-radius: 20px; text-align: center; }
+
+  /* horizontal flow with arrows */
+  .row { display: flex; align-items: center; flex-wrap: wrap; gap: 0; }
+  .arrow { position: relative; width: 34px; height: 2px; background: var(--line); margin: 0 4px; flex: none; }
+  .arrow::after {
+    content: ""; position: absolute; right: -1px; top: -5px;
+    border-left: 8px solid var(--line); border-top: 6px solid transparent; border-bottom: 6px solid transparent;
+  }
+  .arrow .lbl {
+    position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%);
+    font-size: 10.5px; color: var(--muted); white-space: nowrap;
+  }
+  .down { width: 2px; height: 26px; background: var(--line); margin: 4px 0 4px 40px; position: relative; }
+  .down::after {
+    content: ""; position: absolute; bottom: -1px; left: -5px;
+    border-top: 8px solid var(--line); border-left: 6px solid transparent; border-right: 6px solid transparent;
+  }
+  .down .lbl { position: absolute; left: 12px; top: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  /* branching */
+  .branches { display: grid; gap: 10px; margin-left: 40px; border-left: 2px solid var(--line); padding-left: 0; }
+  .branch { display: flex; align-items: center; flex-wrap: wrap; }
+  .branch > .stub { width: 26px; height: 2px; background: var(--line); flex: none; }
+  .cond { font-size: 11.5px; color: var(--muted); font-weight: 600; margin: 0 8px 0 4px; min-width: 120px; }
+
+  .arrow:has(.lbl) { width: 100px; }
+  .stack { display: flex; flex-direction: column; gap: 8px; }
+  .note { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
+
+
+  /* known limits
+  .missing { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px;
+             grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+  .missing li { border: 2px dotted var(--opt); background: var(--opt-bg); border-radius: 8px; padding: 10px 12px; }
+  .missing li b { color: var(--opt); }
+  .missing li p { margin: 4px 0 0; font-size: 12.5px; color: var(--ink); }
+  .missing li .where { color: var(--muted); font-size: 11.5px; margin-top: 4px; } */
+</style>
+</head>
+<body>
+
+<main id="p">
+<style>
+  body { padding: 20px 24px 60px; }
+  @media (max-width: 700px) { body { padding: 14px 12px 40px; } }
+  #p { max-width: 1400px; margin: 0 auto; font-size: 15.5px; line-height: 1.5; }
+  #p h1 { font-size: 26px; margin: 0 0 6px; } #p h2 { font-size: 21px; margin: 36px 0 6px; }
+  #p p { max-width: 80ch; margin: 0 0 10px; }
+  #p button, #p select { font: inherit; font-size: 14.5px; cursor: pointer; background: #fff; color: var(--ink); border: 1px solid #788296; border-radius: 6px; padding: 6px 12px; }
+  #p button:hover:not(:disabled) { background: var(--done-bg); }
+  #p button:disabled { opacity: .45; cursor: default; }
+  #p button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .k-intro { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 0 34px; }
+  .k-cases { display: flex; flex-wrap: wrap; gap: 7px; margin: 6px 0 10px; }
+  #p .k-cases .big { font-weight: 700; padding: 8px 14px; }
+  .k-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+  .k-bar input[type=range] { flex: 1 1 160px; min-width: 120px; }
+  .k-bar output { min-width: 105px; }
+  .k-both { display: grid; grid-template-columns: minmax(0, 1.95fr) minmax(330px, 1fr); gap: 14px; align-items: start; }
+  .k-pane { background: #fff; border: 1px solid #cfd5df; border-radius: 10px; padding: 12px 14px; min-width: 0; }
+  #p h3 { font-size: 15px; margin: 0 0 6px; }
+  #p h4 { font-size: 13.5px; margin: 0 0 4px; }
+  /* the map */
+  #k-map { display: block; width: 100%; height: auto; font-family: system-ui, sans-serif; }
+  #k-map text { fill: var(--ink); } #k-map .bt { font-size: 13px; font-weight: 700; } #k-map .bs { font-size: 10.5px; fill: #4a5364; }
+  #k-map .band { fill: #f3f5f8; } #k-map .band.on { fill: #e3ecfb; }
+  #k-map .nd { cursor: pointer; }
+  #k-map .nd rect.b { fill: #fff; stroke: #788296; stroke-width: 1.2; }
+  #k-map .nd.out rect.b { stroke-dasharray: 4 3; }
+  #k-map .nd text { text-anchor: middle; } #k-map .nd .a { font-size: 12px; font-weight: 600; } #k-map .nd .f { font: 10.3px ui-monospace, Menlo, monospace; fill: #4a5364; }
+  #k-map .nd.off rect.b { fill: #f3f5f8; stroke: #c3c9d4; } #k-map .nd.off text { fill: #6a7384; }
+  #k-map .nd.past rect.b { fill: #dbe7fb; stroke: var(--done); }
+  #k-map .nd.now rect.b { fill: var(--done); stroke: var(--done); } #k-map .nd.now text { fill: #fff; }
+  #k-map .nd.now.bad rect.b { fill: var(--err); stroke: var(--err); }
+  #k-map .no rect { fill: var(--ink); } #k-map .no text { fill: #fff; font-size: 10px; font-weight: 600; }
+  #k-map .hint { stroke: #a9b1bf; stroke-width: 1.2; fill: none; }
+  #k-map .rt { fill: none; stroke: var(--done); stroke-width: 2; opacity: .55; stroke-linejoin: round; } #k-map .rt.now { stroke-width: 4; opacity: 1; }
+  #k-map .dot { fill: var(--ink); stroke: #fff; stroke-width: 2; }
+  .k-legend { font-size: 13px; color: #4a5364; margin: 4px 0 0; }
+  #p .k-legend { max-width: none; }
+  .k-key { display: inline-block; width: 17px; height: 12px; border: 1.5px solid #788296; border-radius: 3px; background: #fff; margin: 0 4px 0 8px; vertical-align: -1px; }
+  .k-key.now { background: var(--done); border-color: var(--done); margin-left: 0; } .k-key.past { background: #dbe7fb; border-color: var(--done); } .k-key.off { background: #f3f5f8; border-color: #c3c9d4; } .k-key.out { border-style: dashed; }
+  /* the sequence */
+  #k-list { overflow-y: auto; position: relative; }
+  .k-turn { margin: 0 0 12px; border-left: 3px solid #c3c9d4; padding-left: 9px; }
+  .k-turn.on { border-color: var(--done); }
+  .k-turn > b { display: block; font-size: 13.5px; margin-bottom: 3px; }
+  #p .k-turn button { display: grid; grid-template-columns: 26px 1fr auto; gap: 2px 6px; width: 100%; text-align: left; border: 0; border-radius: 5px; padding: 4px 6px; background: none; font-size: 14.5px; }
+  #p .k-turn button:hover { background: #eef1f6; }
+  #p .k-turn code { font-size: 11.5px; color: #4a5364; align-self: center; }
+  #p .k-turn button.past { color: #38507e; }
+  #p .k-turn button[aria-current] { background: #dbe7fb; box-shadow: inset 4px 0 0 var(--done); font-weight: 600; }
+  #p .k-turn button.bad[aria-current] { background: var(--err-bg); box-shadow: inset 4px 0 0 var(--err); }
+  .k-turn .x { grid-column: 2 / 4; font-weight: 400; display: none; } .k-turn [aria-current] .x { display: block; }
+  .k-back { font-size: 12.5px; color: #4a5364; padding: 2px 6px; }
+  .k-who { display: inline-block; border: 1.5px solid currentColor; border-radius: 4px; padding: 0 5px; font-size: 11.5px; font-weight: 700; margin-right: 5px; }
+  /* what is going on inside */
+  .k-in { margin-top: 12px; }
+  .k-datab { border-top: 1px solid #cfd5df; margin-top: 8px; padding-top: 8px; }
+  #p pre { background: #f6f7f9; color: var(--ink); border: 1px solid #dfe3ea; border-radius: 6px; padding: 8px 10px; margin: 0; font: 12.5px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #p pre mark { background: #c3d8fa; color: inherit; }
+  #p pre.code { white-space: pre; overflow-x: auto; overflow-wrap: normal; }
+  #k-data { height: 172px; overflow: auto; }
+  #p table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  #p th, #p td { text-align: left; vertical-align: top; border-bottom: 1px solid #dfe3ea; padding: 5px 8px 5px 4px; }
+  #p tr.new td { background: #c3d8fa; }
+  .k-opt { display: inline-block; margin: 12px 0 6px; cursor: pointer; }
+  #k-tech > div { margin-top: 10px; }
+  .k-real { border-top: 1px solid #dfe3ea; margin-top: 12px; padding-top: 10px; } .k-real pre { margin-top: 8px; }
+  @media (max-width: 1000px) {
+    .k-both { grid-template-columns: 1fr; }
+    #k-list { height: 40vh !important; }
+    #k-seqpane { order: -1; }
+    .k-scroll { overflow-x: auto; } #k-map { min-width: 700px; }
+  }
+  .q-lane { margin: 10px 0; } .q-lane div { height: 24px; border-radius: 4px; background: var(--done); min-width: 5px; }
+  .q-lane.slow div { background: repeating-linear-gradient(45deg, var(--err) 0 8px, #a8741a 8px 16px); }
+  #p summary { cursor: pointer; font-weight: 600; margin: 0; }
+  .q-ref { background: #fff; border: 1px solid #cfd5df; border-radius: 8px; margin: 8px 0; padding: 10px 16px; } .q-ref[open] > summary { margin-bottom: 10px; }
+  .q-scroll { overflow-x: auto; } .q-ref dt { font-weight: 600; margin-top: 10px; } .q-ref dd { margin: 0; max-width: 80ch; }
+</style>
+
+<h1>webserv, step by step</h1>
+<div class="k-intro"><p>When you open a web page, your browser sends a short text message, a <b>request</b>, to a program called a <b>web server</b>, which sends back a <b>reply</b>. Choose a request below. <b>The map</b> shows all parts of our server, <b>the exact order</b> shows each step. Both always point at the same step.</p>
+<p>The one idea to know first: the server works in <b>turns</b>. It sleeps until something is ready, does the work that is possible right now, and goes back to sleep. That is how one program can serve many visitors.</p></div>
+
+<div class="k-cases" id="k-cases"></div>
+<div class="k-bar">
+  <button id="k-back">Back</button><button id="k-next">Next</button><button id="k-play">Play</button>
+  <label>Speed <select id="k-speed"><option value="8000">slow</option><option value="5000" selected>normal</option><option value="2000">fast</option></select></label>
+  <input type="range" id="k-slide" min="0" value="0" aria-label="Step"><output id="k-count"></output>
+</div>
+
+<div class="k-both">
+  <div class="k-pane" id="k-mappane">
+    <h3>The map: all parts of the server</h3>
+    <div class="k-scroll"><svg id="k-map" role="group" aria-label="Map of the server"></svg></div>
+    <p class="k-legend"><i class="k-key now"></i>now <i class="k-key past"></i>visited (with step numbers) <i class="k-key"></i>still to come <i class="k-key off"></i>not needed here <i class="k-key out"></i>outside the server. The blue line is the route of this turn. Click a box to jump to it.</p>
+    <div class="k-in"><h4>What the loop is watching now (epoll)</h4><table><tbody id="k-watch"></tbody></table></div>
+    <label class="k-opt"><input type="checkbox" id="k-techon"> Show the C++ code and the recorded system calls</label>
+    <div id="k-tech" hidden><div><h4 id="k-codelabel"></h4><pre class="code" id="k-code"></pre></div>
+      <div id="k-recbox"><h4>System calls of this step, as recorded from the running server</h4><pre class="code" id="k-rec"></pre></div></div>
+    <div class="k-real" id="k-real"><button id="q-send">Send this request to the real server</button> The steps above are a slow replay. This does it for real.<pre id="q-live" hidden></pre></div>
+  </div>
+  <div class="k-pane" id="k-seqpane"><h3>The exact order</h3><div id="k-list" tabindex="0" aria-label="Steps in order"></div>
+    <div class="k-datab"><h4 id="k-datalabel"></h4><pre id="k-data" tabindex="0"></pre></div></div>
+</div>
+<p class="k-legend" style="margin-top:8px">The order is not an illustration: it was recorded from the running program for every example here. Small helper functions are left out.</p>
+
+<h2>Test it: a slow visitor does not hold up the others</h2>
+<p>The case &ldquo;Two visitors at once&rdquo; shows why. This button does it for real: it starts a program that never ends and, half a second later, asks for an ordinary file.</p>
+<button id="q-race">Start both</button>
+<div id="q-result"><p style="margin-top:10px">Not started yet. Expected: the file arrives at once, and the endless program is stopped after about 5 seconds.</p></div>
+
+<h2>Look up the details</h2>
+<details class="q-ref"><summary>Starting and stopping the server</summary>
+  <dl><dt>Start</dt><dd>The settings file is read and checked. A mistake is reported with its line number and the server does not start. Then one listening socket is opened per address and port, all are given to epoll, and the loop begins.</dd>
+  <dt>Stop</dt><dd>Ctrl+C sets a flag. The loop ends, running CGI programs are stopped, and all connections are closed.</dd></dl></details>
+<details class="q-ref"><summary>States of a connection and their time limits</summary><div class="q-scroll"><table>
+    <tr><th>State</th><th>What is happening</th><th>Waiting to</th><th>Leaves when</th><th>Time limit</th></tr>
+    <tr><td>1. Reading headers</td><td>The first lines of the request arrive, possibly in pieces</td><td>read</td><td>the empty line after the headers</td><td>10 s without activity</td></tr>
+    <tr><td>2. Reading body</td><td>The attached content arrives (only if there is any)</td><td>read</td><td>all announced bytes have arrived</td><td>10 s without activity</td></tr>
+    <tr><td>3. Running a script</td><td>CGI only: a helper program produces the reply</td><td>the script's pipes</td><td>the script closes its output</td><td>5 s in total</td></tr>
+    <tr><td>4. Sending</td><td>The reply goes out, piece by piece</td><td>write</td><td>everything is sent</td><td>10 s without activity</td></tr>
+    <tr><td>5. Draining</td><td>Only after an early refusal: leftover input is thrown away so the reply is not lost</td><td>read</td><td>the browser closes, or 64 KB were read</td><td>2 s in total</td></tr>
+    <tr><td>6. Closed</td><td>The connection is closed and forgotten. Every reply ends the connection.</td><td>nothing</td><td></td><td></td></tr>
+  </table></div></details>
+<details class="q-ref"><summary>The settings file, explained line by line</summary><pre>server {
+    listen 127.0.0.1:8080;              # address and port to wait on
+    server_name localhost;              # chosen by the Host header
+    error_page 404 errors/404.html;     # our own error page
+    client_max_body_size 1M;            # larger requests get 413
+
+    location /uploads {                 # rules for addresses starting with /uploads
+        root www/uploads;               # folder on disk
+        methods GET POST DELETE;        # anything else gets 405
+        autoindex on;                   # show a list of the files
+        upload_store www/uploads;       # where uploads are saved
+        client_max_body_size 10M;
+    }
+    location /cgi-bin {
+        root cgi-bin;
+        methods GET POST;
+        cgi .py /usr/bin/python3;       # run .py files instead of sending them
+    }
+}</pre>
+  <p>Other rules: <code>index</code> (file shown for a folder) and <code>return</code> (redirect). When several locations match, the longest one wins.</p></details>
+<details class="q-ref"><summary>All reply codes and when they are sent</summary><div class="q-scroll"><table>
+    <tr><th>Code</th><th>Meaning</th><th>When our server sends it</th></tr>
+    <tr><td>200, 201, 204</td><td>Success: here it is, stored, removed</td><td>file or script reply; upload; delete</td></tr>
+    <tr><td>301, 302, 303, 307, 308</td><td>Look somewhere else</td><td>a <code>return</code> rule; 301 also for a folder address without the final slash</td></tr>
+    <tr><td>400</td><td>The request makes no sense</td><td>malformed request, or <code>..</code> in the address</td></tr>
+    <tr><td>403</td><td>Forbidden</td><td>unreadable file, folder without listing, upload where uploads are off</td></tr>
+    <tr><td>404</td><td>Not found</td><td>no such file or script</td></tr>
+    <tr><td>405</td><td>This action is not allowed here</td><td>method not listed for the location</td></tr>
+    <tr><td>411, 413, 431</td><td>Length missing, body too large, headers too large</td><td>while checking the headers or reading the body</td></tr>
+    <tr><td>500, 501, 505</td><td>Server failure, unknown method or encoding, unsupported version</td><td>for example a script that cannot be started</td></tr>
+    <tr><td>502, 503, 504</td><td>Script gave a bad reply, too many scripts, script too slow</td><td>CGI only; at most 64 scripts run at once</td></tr>
+  </table></div></details>
+<details class="q-ref"><summary>Design choices: epoll, errno, disk files, processes</summary><dl>
+  <dt>Why one loop and no threads?</dt><dd>A server mostly waits for the network. One <code>epoll_wait()</code> call watches all listening sockets, client sockets and CGI pipes, for reading and writing.</dd>
+  <dt>Is each client watched for reading and writing?</dt><dd>One at a time: reading while the request arrives, then writing while the reply is sent.</dd>
+  <dt>How much happens per event?</dt><dd>One <code>recv()</code> or one <code>send()</code> per client. A CGI program has two pipes, so it can get one write and one read.</dd>
+  <dt>Is errno checked after reading or writing on a socket or pipe?</dt><dd>No. Only the return value decides, and both -1 and 0 are handled.</dd>
+  <dt>Do disk files go through epoll?</dt><dd>No, Linux epoll does not accept regular files. They are read and written directly.</dd>
+  <dt>When is a process created?</dt><dd>Only for CGI, with <code>fork()</code> and <code>execve()</code>. At most 64 run at once.</dd></dl></details>
+<details class="q-ref"><summary>The first version of this page: every part, section by section</summary>
+
+
+<p class="sub">State of <code>main</code> at commit <code>7c37a1f</code>: GET, POST uploads, DELETE, redirects and CGI.</p>
+
+<div class="legend">
+  <span><i class="sw" style="border-color:var(--done);background:var(--done-bg)"></i>normal path</span>
+  <span><i class="sw" style="border-color:var(--err);background:var(--err-bg)"></i>error or drop</span>
+  <!-- <span><i class="sw" style="border-color:var(--opt);background:var(--opt-bg);border-style:dotted"></i>known limit / optional improvement</span> -->
+</div>
+
+<section>
+<h2>1 · Startup &nbsp;<span class="mono" style="text-transform:none;letter-spacing:0">main.cpp · config_*.cpp · listeners.cpp</span></h2>
+<div class="row">
+  <div class="box"><b>parseConfig()</b><small>tokenize → server / location blocks → validate (also: interpreters executable, no uploads into a CGI folder); locations sorted longest-first, inherit error_page &amp; body size. Error: <code>config:&lt;line&gt;</code>, exit 1</small></div>
+  <div class="arrow"></div>
+  <div class="box"><b>openListeners()</b><small>one socket per host:port: <code>getaddrinfo</code> → socket → non-blocking + close-on-exec → SO_REUSEADDR → bind → listen</small></div>
+  <div class="arrow"></div>
+  <div class="box"><b>signal()</b><small>SIGINT sets <code>g_stop</code>; SIGPIPE ignored</small></div>
+  <div class="arrow"></div>
+  <div class="box"><b>epoll_create()</b><small>add every listener fd with EPOLLIN</small></div>
+  <div class="arrow"></div>
+  <div class="box decision"><b>event loop</b><small>see 2</small></div>
+</div>
+</section>
+
+
+<section>
+<h2>2 · Event loop &nbsp;<span class="mono" style="text-transform:none;letter-spacing:0">main.cpp · server.cpp · timeout.cpp</span></h2>
+<div class="row">
+  <div class="box decision"><b>epoll_wait(1s)</b><small>until <code>g_stop</code>; EINTR is ignored</small></div>
+  <div class="arrow"><span class="lbl">each event</span></div>
+  <div class="box decision"><b>which fd?</b><small>skip fds in <code>g_closedThisRound</code>; an exception drops only that client</small></div>
+</div>
+<div class="branches">
+<div class="branch"><span class="stub"></span><span class="cond">listener fd</span>
+  <div class="box"><b>server()</b><small><code>accept</code>, non-blocking, register EPOLLIN, insert <code>Client{listener}</code>. Out of fds: pause the listener until the next scan</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">CGI pipe fd</span>
+  <div class="box"><b>cgiEvent()</b><small>see 6</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">client fd</span>
+  <div class="box"><b>client_()</b><small>per-connection state machine, see 3</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">once a second</span>
+  <div class="box"><b>resume listeners</b></div>
+  <div class="arrow"></div>
+  <div class="box err"><b>checkCgiTimeouts()</b><small>script running &gt; 5 s → kill, 504</small></div>
+  <div class="arrow"></div>
+  <div class="box err"><b>dropTimedOutClients()</b><small>no activity &gt; 10 s, or draining &gt; 2 s → drop</small></div>
+</div>
+</div>
+<div class="down"><span class="lbl">SIGINT</span></div>
+<div class="box"><b>shutdown</b><small>kill and reap running scripts, close every client and listener fd, exit</small></div>
+</section>
+
+
+<section>
+<h2>3 · Client connection &nbsp;<span class="mono" style="text-transform:none;letter-spacing:0">client.cpp · request.cpp · request_parser.cpp</span></h2>
+<div class="branches">
+<div class="branch"><span class="stub"></span><span class="cond">EPOLLERR / HUP</span>
+  <div class="box err"><b>drop_client()</b><small>stop its script, EPOLL_CTL_DEL, close, erase</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">EPOLLIN + draining</span>
+  <div class="box"><b>drainInput()</b><small>discard until the client closes or 64 KB</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">EPOLLIN</span>
+  <div class="box"><b>readRequest()</b><small>one <code>recv</code> ≤ 4096 bytes → <code>requestBuffer</code></small></div>
+  <div class="arrow"></div>
+  <div class="box"><b>parseRequest()</b><small>request line → headers (400 / 431 / 501 / 505)</small></div>
+  <div class="arrow"><span class="lbl">headers_done</span></div>
+  <div class="box decision"><b>handleHeaders()</b><small>routing and body, see 4</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">EPOLLOUT</span>
+  <div class="box"><b>sendResponse()</b><small>partial <code>send</code> from <code>bytesSent</code></small></div>
+  <div class="arrow"><span class="lbl">finished</span></div>
+  <div class="stack">
+  <div class="box"><b>drop_client()</b><small>every response is <code>Connection: close</code></small></div>
+  <div class="box"><b>drainAfterSend → EPOLLIN, draining</b><small>after a response sent before the whole request was read</small></div>
+</div>
+</div>
+</div>
+</section>
+
+
+<section>
+<h2>4 · Routing and body &nbsp;<span class="mono" style="text-transform:none;letter-spacing:0">handleHeaders() in client.cpp · routing.cpp · post_checks.cpp · request_parser.cpp</span></h2>
+<p class="note" style="margin:0 0 12px">First pick the server and location, for every request:</p>
+<div class="row">
+  <div class="box"><b>findServer()</b><small>Host header → <code>server_name</code> among the listener's servers, else the first</small></div>
+  <div class="arrow"></div>
+  <div class="box"><b>findLocation()</b><small>longest prefix ending on a <code>/</code> boundary, or none</small></div>
+  <div class="arrow"></div>
+  <div class="box"><b>body limit</b><small><code>client_max_body_size</code> of the location, or of the server if there is none</small></div>
+</div>
+<div class="down"><span class="lbl">then checks on the headers only; the first that matches answers</span></div>
+<div class="branches">
+<div class="branch"><span class="stub"></span><span class="cond">1. every method</span>
+  <div class="box err"><b>redirect</b><small>location has <code>return &lt;code&gt; &lt;url&gt;</code> → that 3xx</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">2. every method</span>
+  <div class="box err"><b>allowsMethod()</b><small>location exists and the method is not in <code>methods</code> → 405 + <code>Allow</code></small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">3. POST, not CGI</span>
+  <div class="box err"><b>checkPost()</b><small>no location → 403 · no <code>upload_store</code> → 403 · no <code>Content-Length</code> and not chunked → 411</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">GET, DELETE, CGI</span>
+  <div class="box"><b>no further check here</b><small>whether the file exists, permissions and so on are checked after the body, by the handler or <code>tryCgi()</code> (see 5). With no location, GET and DELETE get 404 there</small></div>
+</div>
+</div>
+<div class="down"><span class="lbl">nothing matched: read the body (any method that sends one)</span></div>
+<div class="row">
+  <div class="box"><b>startBody()</b><small><code>Content-Length</code> over the limit → 413 · chunked → chunk stages · length &gt; 0 → body stage · otherwise done</small></div>
+  <div class="arrow"></div>
+  <div class="box"><b>parseRequest() body</b><small>collects <code>request.body</code>, un-chunking it. Chunked: over the limit → 413, malformed → 400, trailers too long → 431</small></div>
+  <div class="arrow"><span class="lbl">done</span></div>
+  <div class="box decision"><b>dispatch</b><small>see 5</small></div>
+</div>
+<p class="note"><code>discardParsed()</code> trims used bytes from the buffer after each read. A GET or DELETE body is read and then ignored, unless the path is a CGI script.</p>
+<div class="down"><span class="lbl">any failure above, or a bad request line or header</span></div>
+<div class="row">
+  <div class="box err"><b>buildEarlyResponse()</b><small>redirect, 405 with <code>Allow</code>, or error page; sets <code>drainAfterSend</code> → EPOLLOUT</small></div>
+</div>
+</section>
+
+<section>
+<h2>5 · Stage done: dispatch &nbsp;<span class="mono" style="text-transform:none;letter-spacing:0">client.cpp · cgi.cpp · *_handler.cpp</span></h2>
+<div class="row">
+  <div class="box decision"><b>cgiRequest()</b><small>does the location's <code>cgi</code> map the path's extension? Checked first, for any allowed method</small></div>
+</div>
+<div class="branches">
+<div class="branch"><span class="stub"></span><span class="cond">CGI script</span>
+  <div class="box err"><b>tryCgi()</b><small>missing → 404 · unreadable → 403 · 64 already running → 503</small></div>
+  <div class="arrow"></div>
+  <div class="box"><b>startCgi()</b><small>2 pipes, <code>fork</code>; child: <code>dup2</code>, <code>chdir</code> to the script's folder, <code>execve</code> with CGI/1.1 env. Failure → 500</small></div>
+  <div class="arrow"></div>
+  <div class="box"><b>watchCgi()</b><small>add both pipes to epoll; client events set to 0, so only a disconnect is noticed</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">POST</span>
+  <div class="box"><b>handleUpload()</b><small>multipart files, else raw body named from the URL → <code>safeFileName</code> → <code>saveNewFile</code> (never overwrites) → 201. 400 / 413 / 500</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">GET</span>
+  <div class="box"><b>handleGet()</b><small>path = root + rest of the URL; nothing there → 404</small></div>
+  <div class="arrow"></div>
+  <div class="stack">
+  <div class="box"><b>file → 200</b><small>Content-Type from the extension; 403 if unreadable</small></div>
+  <div class="box"><b>directory</b><small>no trailing <code>/</code> → 301 · index file · autoindex listing · else 403</small></div>
+  <div class="box"><b>upload location</b><small>adds CSP sandbox + nosniff headers</small></div>
+</div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">DELETE</span>
+  <div class="box"><b>handleDelete()</b><small>regular file → remove → 204 · directory or not removable → 403 · missing → 404</small></div>
+</div>
+</div>
+<div class="down"><span class="lbl">GET / POST / DELETE: response built, request buffers freed</span></div>
+<div class="box"><b>set_events(EPOLLOUT)</b><small>back to 3 (EPOLLOUT branch)</small></div>
+</section>
+
+
+<section>
+<h2>6 · CGI while the script runs &nbsp;<span class="mono" style="text-transform:none;letter-spacing:0">cgi.cpp</span></h2>
+<div class="branches">
+<div class="branch"><span class="stub"></span><span class="cond">stdin writable</span>
+  <div class="box"><b>cgiWrite()</b><small>next piece of the body; all written or write fails → close pipe (script sees EOF)</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">stdout readable</span>
+  <div class="box"><b>read ≤ 4096 bytes</b><small>append to <code>cgi.output</code>, refresh the client's activity time</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">stdout EOF</span>
+  <div class="box"><b>cgiResponse()</b><small>script headers + <code>Status</code> → HTTP response, server sets Content-Length and Connection</small></div>
+  <div class="arrow"></div>
+  <div class="box"><b>cgiRespond()</b><small>kill + waitpid, close pipes, queue response, client → EPOLLOUT</small></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">bad output / read error</span>
+  <div class="box err"><b>502</b></div>
+</div>
+<div class="branch"><span class="stub"></span><span class="cond">over 5 s</span>
+  <div class="box err"><b>504</b><small>counted from fork, so the upload time is not included</small></div>
+</div>
+</div>
+<p class="note">Error responses use the configured <code>error_page</code>, else <code>errors/&lt;code&gt;.html</code>, else a generated page (<code>response.cpp</code>).</p>
+</section>
+
+
+
+</details>
+
+<script>
+(function () {
+var CASES = [{"id": "get", "label": "GET: show a file", "real": {"method": "GET", "url": "/files/notes.txt"}, "turns": [{"why": "someone is at the door", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The server uses no processor time while it sleeps. The system wakes it because a browser wants to connect to port 8080.", "fn": null, "d": ["The message so far", "(nothing yet)"], "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 3}], 1024, 1000) = 1"]}, {"node": "acc", "t": "Let the visitor in", "x": "The visitor gets a connection of their own, number 6. The loop adds it to the list of things it watches. That is all for this turn: the server does not wait for the message.", "fn": "server", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "data to read"]], "c": "accept", "who": null, "bad": false, "rec": ["accept(3, NULL, NULL) = 6", "epoll_ctl(5, EPOLL_CTL_ADD, 6, {EPOLLIN on fd 6}) = 0"]}]}, {"why": "the visitor's message is here", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser has sent something.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and calls the function that looks after visitors.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "rcv", "t": "Read one piece", "x": "One read, at most 4096 bytes. If the message is longer, the rest is read in later turns, so a slow sender does not hold up the others.", "fn": "readRequest", "d": ["The message so far", "GET /files/notes.txt HTTP/1.1\nHost: 127.0.0.1:8080\n", "ALL"], "c": "recv", "who": null, "bad": false, "rec": ["recvfrom(6, \"GET /files/notes.txt HTTP/1.1\\r\\nHost: 127.0.0.1:8080\\r\\n\\r\\n\", 4096, 0, NULL, NULL) = 55"]}, {"node": "prs", "t": "Understand it", "x": "The text is taken apart and checked line by line: the action, the address, the extra notes. Nonsense is refused with code 400.", "fn": "parseRequest", "d": ["The first line says what is wanted", "GET /files/notes.txt HTTP/1.1\nHost: 127.0.0.1:8080\n", "GET /files/notes.txt HTTP/1.1"], "c": "parse", "who": null, "bad": false, "rec": []}, {"node": "srv", "t": "Which website?", "x": "One server program can host several websites. The Host line in the message picks one.", "fn": "findServer", "d": ["The Host line picks the website", "GET /files/notes.txt HTTP/1.1\nHost: 127.0.0.1:8080\n", "Host: 127.0.0.1:8080"], "c": "fserver", "who": null, "bad": false, "rec": []}, {"node": "loc", "t": "Which rules apply?", "x": "The address starts with /files, so the rules written for /files are used. The longest match wins.", "fn": "findLocation", "d": ["The rules that apply (from the settings file)", "location /files {\n    root www/files;\n    methods GET;\n    autoindex on;\n}", "location /files {"], "c": "floc", "who": null, "bad": false, "rec": []}, {"node": "mth", "t": "Is this action allowed?", "x": "GET is on the list, so it goes on. Otherwise the reply would be 405, not allowed.", "fn": "allowsMethod", "d": ["The rules that apply (from the settings file)", "location /files {\n    root www/files;\n    methods GET;\n    autoindex on;\n}", "methods GET;"], "c": "rules", "who": null, "bad": false, "rec": []}, {"node": "bod", "t": "Is there content to wait for?", "x": "This message announces no content, so it is already complete.", "fn": "startBody", "c": "toobig", "who": null, "bad": false, "rec": []}, {"node": "isc", "t": "Is it a program?", "x": "Some addresses are programs to run. This one is not, so it goes on to the normal handlers.", "fn": "cgiRequest", "c": "dispatch", "who": null, "bad": false, "rec": []}, {"node": "get", "t": "Handle GET", "x": "The address becomes a place on disk: www/files/notes.txt. A folder would give its index page or a list. Something that does not exist gives 404.", "fn": "handleGet", "d": ["The address becomes a place on disk", "/files/notes.txt  ->  www/files/notes.txt", "www/files/notes.txt"], "c": "getfile", "who": null, "bad": false, "rec": ["newfstatat(AT_FDCWD, \"www/files/notes.txt\", {st_mode=S_IFREG|0644}, 0) = 0"]}, {"node": "out4", "t": "Read the file", "x": "The file is opened, read and closed. Files on disk do not go through the loop: Linux epoll does not accept them.", "fn": null, "d": ["The reply is put together", "HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 80\nConnection: close\n\nThis is a plain text file.\nThe browser should show it as text, not download it.", "BODY"], "c": "readfile", "who": null, "bad": false, "rec": ["openat(AT_FDCWD, \"www/files/notes.txt\", O_RDONLY) = 7", "read(7, \"This is a plain text file.\\nThe browser should show it as tex\"..., 4096) = 80"]}, {"node": "swi", "t": "Wait until we can send", "x": "The reply is not sent straight away. The loop is told: wake me when this browser can receive.", "fn": "set_events", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "room to write"]], "c": "towrite", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 6, {EPOLLOUT on fd 6}) = 0"]}]}, {"why": "the browser can receive", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser can receive now.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLOUT on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and continues where it left off: a reply is ready to go.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "snd", "t": "Send the reply", "x": "The reply goes out. If it is too large for one go, the rest follows in later turns.", "fn": "sendResponse", "d": ["The reply, leaving the server", "HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 80\nConnection: close\n\nThis is a plain text file.\nThe browser should show it as text, not download it.", "ALL"], "c": "send", "who": null, "bad": false, "rec": ["sendto(6, \"HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\nContent-Length: 8\"..., 164, 0, NULL, 0) = 164"]}, {"node": "drp", "t": "Close the connection", "x": "Everything is sent. The connection is taken off the list and closed. The server keeps nothing about this visitor.", "fn": "drop_client", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "close", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 6, NULL) = 0", "close(6) = 0"]}]}]}, {"id": "post", "label": "POST: store a file", "real": {"method": "POST", "url": "/uploads/demo-note.txt", "body": "Hello from the demo!", "cleanup": true}, "turns": [{"why": "someone is at the door", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The server uses no processor time while it sleeps. The system wakes it because a browser wants to connect to port 8080.", "fn": null, "d": ["The message so far", "(nothing yet)"], "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 3}], 1024, 1000) = 1"]}, {"node": "acc", "t": "Let the visitor in", "x": "The visitor gets a connection of their own, number 6. The loop adds it to the list of things it watches. That is all for this turn: the server does not wait for the message.", "fn": "server", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "data to read"]], "c": "accept", "who": null, "bad": false, "rec": ["accept(3, NULL, NULL) = 6", "epoll_ctl(5, EPOLL_CTL_ADD, 6, {EPOLLIN on fd 6}) = 0"]}]}, {"why": "the first part of the message is here", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser has sent something.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and calls the function that looks after visitors.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "rcv", "t": "Read one piece", "x": "One read, at most 4096 bytes. If the message is longer, the rest is read in later turns, so a slow sender does not hold up the others.", "fn": "readRequest", "d": ["The message so far", "POST /uploads/demo-note.txt HTTP/1.1\nHost: 127.0.0.1:8080\nContent-Length: 20\n\n", "ALL"], "c": "recv", "who": null, "bad": false, "rec": ["recvfrom(6, \"POST /uploads/demo-note.txt HTTP/1.1\\r\\nHost: 127.0.0.1:8080\\r\"..., 4096, 0, NULL, NULL) = 83"]}, {"node": "prs", "t": "Understand it", "x": "The text is taken apart and checked line by line: the action, the address, the extra notes. Nonsense is refused with code 400. It announces 20 bytes of content.", "fn": "parseRequest", "d": ["The first line says what is wanted", "POST /uploads/demo-note.txt HTTP/1.1\nHost: 127.0.0.1:8080\nContent-Length: 20\n\n", "POST /uploads/demo-note.txt HTTP/1.1"], "c": "parse", "who": null, "bad": false, "rec": []}, {"node": "srv", "t": "Which website?", "x": "One server program can host several websites. The Host line in the message picks one.", "fn": "findServer", "d": ["The Host line picks the website", "POST /uploads/demo-note.txt HTTP/1.1\nHost: 127.0.0.1:8080\nContent-Length: 20\n\n", "Host: 127.0.0.1:8080"], "c": "fserver", "who": null, "bad": false, "rec": []}, {"node": "loc", "t": "Which rules apply?", "x": "The address starts with /uploads, so these rules are used.", "fn": "findLocation", "d": ["The rules that apply (from the settings file)", "location /uploads {\n    root www/uploads;\n    methods GET POST DELETE;\n    autoindex on;\n    upload_store www/uploads;\n    client_max_body_size 10M;\n}", "location /uploads {"], "c": "floc", "who": null, "bad": false, "rec": []}, {"node": "mth", "t": "Is this action allowed?", "x": "POST is on the list here.", "fn": "allowsMethod", "d": ["The rules that apply (from the settings file)", "location /uploads {\n    root www/uploads;\n    methods GET POST DELETE;\n    autoindex on;\n    upload_store www/uploads;\n    client_max_body_size 10M;\n}", "methods GET POST DELETE;"], "c": "rules", "who": null, "bad": false, "rec": []}, {"node": "pst", "t": "Is uploading allowed?", "x": "There is a folder for uploads, and the message says how long the content is. Without these: 403 or 411.", "fn": "checkPost", "d": ["The rules that apply (from the settings file)", "location /uploads {\n    root www/uploads;\n    methods GET POST DELETE;\n    autoindex on;\n    upload_store www/uploads;\n    client_max_body_size 10M;\n}", "upload_store www/uploads;"], "c": "checkpost", "who": null, "bad": false, "rec": []}, {"node": "bod", "t": "Is it small enough?", "x": "20 bytes is below the limit of 10 MB. This is checked before the content is accepted. The content itself has not arrived yet, so the turn ends here.", "fn": "startBody", "d": ["The rules that apply (from the settings file)", "location /uploads {\n    root www/uploads;\n    methods GET POST DELETE;\n    autoindex on;\n    upload_store www/uploads;\n    client_max_body_size 10M;\n}", "client_max_body_size 10M;"], "c": "toobig", "who": null, "bad": false, "rec": []}]}, {"why": "the rest of the message is here", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The content of the file arrives. (A browser may send a small file together with the first part. Then this happens in the previous turn.)", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and continues where it left off.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "rcv", "t": "Read one piece", "x": "The piece is added to what was already there.", "fn": "readRequest", "d": ["The message so far", "POST /uploads/demo-note.txt HTTP/1.1\nHost: 127.0.0.1:8080\nContent-Length: 20\n\nHello from the demo!", "Hello from the demo!"], "c": "recv", "who": null, "bad": false, "rec": ["recvfrom(6, \"Hello from the demo!\", 4096, 0, NULL, NULL) = 20"]}, {"node": "prs", "t": "Is it complete?", "x": "All 20 announced bytes are here. If not, the server would simply wait for another turn.", "fn": "parseRequest", "c": "body", "who": null, "bad": false, "rec": []}, {"node": "isc", "t": "Is it a program?", "x": "Some addresses are programs to run. This one is not, so it goes on to the normal handlers.", "fn": "cgiRequest", "c": "dispatch", "who": null, "bad": false, "rec": []}, {"node": "upl", "t": "Handle the upload", "x": "The name comes from the address. Any folder names in it are removed, so nobody can write outside the upload folder.", "fn": "handleUpload", "d": ["The address becomes a file name", "/uploads/demo-note.txt  ->  demo-note.txt", "demo-note.txt"], "c": "upload", "who": null, "bad": false, "rec": []}, {"node": "out4", "t": "Write the file", "x": "A new file is created and written. An existing file is never overwritten: a number is added to the name instead.", "fn": "saveNewFile", "d": ["The reply is put together", "HTTP/1.1 201 Created\nContent-Type: text/plain\nContent-Length: 33\nConnection: close\n\nStored www/uploads/demo-note.txt", "BODY"], "c": "store", "who": null, "bad": false, "rec": ["openat(AT_FDCWD, \"www/uploads/demo-note.txt\", O_WRONLY|O_CREAT|O_EXCL, 0644) = 7", "write(7, \"Hello from the demo!\", 20) = 20"]}, {"node": "swi", "t": "Wait until we can send", "x": "The reply is not sent straight away. The loop is told: wake me when this browser can receive.", "fn": "set_events", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "room to write"]], "c": "towrite", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 6, {EPOLLOUT on fd 6}) = 0"]}]}, {"why": "the browser can receive", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser can receive now.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLOUT on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and continues where it left off: a reply is ready to go.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "snd", "t": "Send the reply", "x": "The reply goes out. If it is too large for one go, the rest follows in later turns.", "fn": "sendResponse", "d": ["The reply, leaving the server", "HTTP/1.1 201 Created\nContent-Type: text/plain\nContent-Length: 33\nConnection: close\n\nStored www/uploads/demo-note.txt", "ALL"], "c": "send", "who": null, "bad": false, "rec": ["sendto(6, \"HTTP/1.1 201 Created\\r\\nContent-Type: text/plain\\r\\nContent-Leng\"..., 123, 0, NULL, 0) = 123"]}, {"node": "drp", "t": "Close the connection", "x": "Everything is sent. The connection is taken off the list and closed. The server keeps nothing about this visitor.", "fn": "drop_client", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "close", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 6, NULL) = 0", "close(6) = 0"]}]}]}, {"id": "cgi", "label": "CGI: run a program", "real": {"method": "GET", "url": "/cgi-bin/hello.py?name=Sam"}, "turns": [{"why": "someone is at the door", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The server uses no processor time while it sleeps. The system wakes it because a browser wants to connect to port 8080.", "fn": null, "d": ["The message so far", "(nothing yet)"], "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 3}], 1024, 1000) = 1"]}, {"node": "acc", "t": "Let the visitor in", "x": "The visitor gets a connection of their own, number 6. The loop adds it to the list of things it watches. That is all for this turn: the server does not wait for the message.", "fn": "server", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "data to read"]], "c": "accept", "who": null, "bad": false, "rec": ["accept(3, NULL, NULL) = 6", "epoll_ctl(5, EPOLL_CTL_ADD, 6, {EPOLLIN on fd 6}) = 0"]}]}, {"why": "the visitor's message is here", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser has sent something.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and calls the function that looks after visitors.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "rcv", "t": "Read one piece", "x": "One read, at most 4096 bytes. If the message is longer, the rest is read in later turns, so a slow sender does not hold up the others.", "fn": "readRequest", "d": ["The message so far", "GET /cgi-bin/hello.py?name=Sam HTTP/1.1\nHost: 127.0.0.1:8080\n", "ALL"], "c": "recv", "who": null, "bad": false, "rec": ["recvfrom(6, \"GET /cgi-bin/hello.py?name=Sam HTTP/1.1\\r\\nHost: 127.0.0.1:808\"..., 4096, 0, NULL, NULL) = 65"]}, {"node": "prs", "t": "Understand it", "x": "The text is taken apart and checked line by line: the action, the address, the extra notes. Nonsense is refused with code 400.", "fn": "parseRequest", "d": ["The first line says what is wanted", "GET /cgi-bin/hello.py?name=Sam HTTP/1.1\nHost: 127.0.0.1:8080\n", "GET /cgi-bin/hello.py?name=Sam HTTP/1.1"], "c": "parse", "who": null, "bad": false, "rec": []}, {"node": "srv", "t": "Which website?", "x": "One server program can host several websites. The Host line in the message picks one.", "fn": "findServer", "d": ["The Host line picks the website", "GET /cgi-bin/hello.py?name=Sam HTTP/1.1\nHost: 127.0.0.1:8080\n", "Host: 127.0.0.1:8080"], "c": "fserver", "who": null, "bad": false, "rec": []}, {"node": "loc", "t": "Which rules apply?", "x": "The address starts with /cgi-bin, so these rules are used.", "fn": "findLocation", "d": ["The rules that apply (from the settings file)", "location /cgi-bin {\n    root cgi-bin;\n    methods GET POST;\n    cgi .py /usr/bin/python3;\n    cgi .pl /usr/bin/perl;\n    cgi .sh /bin/sh;\n}", "location /cgi-bin {"], "c": "floc", "who": null, "bad": false, "rec": []}, {"node": "mth", "t": "Is this action allowed?", "x": "GET is on the list.", "fn": "allowsMethod", "d": ["The rules that apply (from the settings file)", "location /cgi-bin {\n    root cgi-bin;\n    methods GET POST;\n    cgi .py /usr/bin/python3;\n    cgi .pl /usr/bin/perl;\n    cgi .sh /bin/sh;\n}", "methods GET POST;"], "c": "rules", "who": null, "bad": false, "rec": []}, {"node": "bod", "t": "Is there content to wait for?", "x": "This message announces no content, so it is already complete.", "fn": "startBody", "c": "toobig", "who": null, "bad": false, "rec": []}, {"node": "isc", "t": "Is it a program?", "x": "Yes. The rules say files ending in .py are run with Python. The server checks that the file exists.", "fn": "tryCgi", "d": ["The rules that apply (from the settings file)", "location /cgi-bin {\n    root cgi-bin;\n    methods GET POST;\n    cgi .py /usr/bin/python3;\n    cgi .pl /usr/bin/perl;\n    cgi .sh /bin/sh;\n}", "cgi .py /usr/bin/python3;"], "c": "trycgi", "who": null, "bad": false, "rec": ["access(\"cgi-bin/hello.py\", F_OK) = 0"]}, {"node": "sta", "t": "Start the program", "x": "The server makes two pipes (one-way channels) and a copy of itself with fork. The copy turns into the Python program.", "fn": "startCgi", "d": ["What the program is told (some of it)", "REQUEST_METHOD=GET\nQUERY_STRING=name=Sam\nSCRIPT_FILENAME=hello.py"], "c": "fork", "who": null, "bad": false, "rec": ["pipe2([7, 8], 0) = 0", "pipe2([9, 10], 0) = 0", "clone(...) = 186061"]}, {"node": "wat", "t": "Watch its pipes", "x": "The pipes join the list the loop watches. The visitor is put on hold: only a hang-up is noticed now.", "fn": "watchCgi", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "only a hang-up"], ["fd 9: program's output", "data to read"], ["fd 8: program's input", "room to write"]], "c": "watch", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 6, {0 on fd 6}) = 0", "epoll_ctl(5, EPOLL_CTL_ADD, 9, {EPOLLIN on fd 9} ) = 0", "epoll_ctl(5, EPOLL_CTL_ADD, 8, {EPOLLOUT on fd 8}) = 0"]}, {"node": "out5", "t": "hello.py runs on its own", "x": "From here the program works at the same time as the server, as a separate process. The server goes back to its loop and does not wait for it.", "fn": null, "c": "child", "who": null, "bad": false, "rec": ["chdir(\"cgi-bin/\" ) = 0"]}]}, {"why": "the program can take input", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The input pipe of the program is ready.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5,  [{EPOLLOUT on fd 8}], 1024, 1000) = 1"]}, {"node": "evt", "t": "It is a program's pipe", "x": "The loop looks up which visitor this program is working for.", "fn": "cgiEvent", "c": "cgiread", "who": null, "bad": false, "rec": []}, {"node": "cwr", "t": "Hand over the content", "x": "A message with content would be passed to the program here, piece by piece. This one has none, so the pipe is closed: the program knows nothing more is coming.", "fn": "cgiWrite", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "only a hang-up"], ["fd 9: program's output", "data to read"]], "c": "cgiwrite", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 8, NULL ) = 0"]}]}, {"why": "the program has written something", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "There is output from the program. Until now the loop was free for other visitors.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5,  [{EPOLLIN on fd 9}], 1024, 1000) = 1"]}, {"node": "evt", "t": "Collect the output", "x": "One read, at most 4096 bytes. A program with a lot to say takes several turns.", "fn": "cgiEvent", "d": ["What the program wrote", "Content-Type: text/plain\n\nmethod: GET\nquery: name=Sam", "ALL"], "c": "cgiread", "who": null, "bad": false, "rec": ["read(9, \"Content-Type: text/plain\\n\\nmethod: GET\\nquery: name=Sam\\n\", 4096) = 54"]}]}, {"why": "the program has finished", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The output pipe was closed: the program is done.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLHUP on fd 9}], 1024, 1000) = 1"]}, {"node": "evt", "t": "End of the output", "x": "Reading gives 0 bytes, which means the end.", "fn": "cgiEvent", "c": "cgiread", "who": null, "bad": false, "rec": ["read(9, \"\", 4096) = 0"]}, {"node": "crs", "t": "Turn it into a reply", "x": "The output is checked and gets a first line and a length. Output that makes no sense gives code 502.", "fn": "cgiResponse", "d": ["The reply is put together", "HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 28\nConnection: close\n\nmethod: GET\nquery: name=Sam", "FIRST"], "c": "cgiresp", "who": null, "bad": false, "rec": []}, {"node": "cqu", "t": "Clean up and queue the reply", "x": "The finished program is removed from the system, its pipe is closed, and the loop waits until the browser can receive.", "fn": "cgiRespond", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "room to write"]], "c": "cgiend", "who": null, "bad": false, "rec": ["wait4(186061, NULL, 0, NULL) = 186061", "epoll_ctl(5, EPOLL_CTL_MOD, 6, {EPOLLOUT on fd 6}) = 0"]}]}, {"why": "the browser can receive", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser can receive now.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLOUT on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and continues where it left off: a reply is ready to go.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "snd", "t": "Send the reply", "x": "The reply goes out. If it is too large for one go, the rest follows in later turns.", "fn": "sendResponse", "d": ["The reply, leaving the server", "HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 28\nConnection: close\n\nmethod: GET\nquery: name=Sam", "ALL"], "c": "send", "who": null, "bad": false, "rec": ["sendto(6, \"HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\nContent-Length: 2\"..., 112, 0, NULL, 0) = 112"]}, {"node": "drp", "t": "Close the connection", "x": "Everything is sent. The connection is taken off the list and closed. The server keeps nothing about this visitor.", "fn": "drop_client", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "close", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 6, NULL) = 0", "close(6) = 0"]}]}]}, {"id": "two", "label": "Two visitors at once", "turns": [{"why": "someone is at the door", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The server uses no processor time while it sleeps. The system wakes it because a browser wants to connect to port 8080.", "fn": null, "d": ["The message so far", "(nothing yet)"], "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "wait", "who": "A", "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 3}], 1024, 1000) = 1"]}, {"node": "acc", "t": "Let the visitor in", "x": "The visitor gets a connection of their own, number 6. The loop adds it to the list of things it watches. That is all for this turn: the server does not wait for the message.", "fn": "server", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "data to read"]], "c": "accept", "who": "A", "bad": false, "rec": ["accept(3, NULL, NULL) = 6", "epoll_ctl(5, EPOLL_CTL_ADD, 6, {EPOLLIN on fd 6}) = 0"]}]}, {"why": "visitor A asks for a program that never ends", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "Visitor A has sent a message.", "fn": null, "c": "wait", "who": "A", "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "Read, understand, check", "x": "The same steps as for any request (choose CGI to see them). A wants loop.py, a program that never ends.", "fn": "client_", "d": ["Message of visitor A", "GET /cgi-bin/loop.py HTTP/1.1\nHost: 127.0.0.1:8080\n", "GET /cgi-bin/loop.py HTTP/1.1"], "c": "client", "who": "A", "bad": false, "rec": []}, {"node": "sta", "t": "Start the program", "x": "The server makes two pipes (one-way channels) and a copy of itself with fork. The copy turns into the Python program.", "fn": "startCgi", "d": ["What the program is told (some of it)", "REQUEST_METHOD=GET\nQUERY_STRING=\nSCRIPT_FILENAME=loop.py"], "c": "fork", "who": "A", "bad": false, "rec": ["pipe2([7, 8], 0) = 0", "pipe2([9, 10], 0) = 0", "clone(...) = 186070"]}, {"node": "wat", "t": "Watch its pipes", "x": "The pipes join the list the loop watches. The visitor is put on hold: only a hang-up is noticed now.", "fn": "watchCgi", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: visitor A", "only a hang-up"], ["fd 9: program's output", "data to read"], ["fd 8: program's input", "room to write"]], "c": "watch", "who": "A", "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 6, {0 on fd 6}) = 0", "epoll_ctl(5, EPOLL_CTL_ADD, 9, {EPOLLIN on fd 9} ) = 0", "epoll_ctl(5, EPOLL_CTL_ADD, 8, {EPOLLOUT on fd 8}) = 0"]}, {"node": "out5", "t": "loop.py runs on its own", "x": "From here the program works at the same time as the server, as a separate process. The server goes back to its loop and does not wait for it.", "fn": null, "c": "child", "who": "A", "bad": false, "rec": ["chdir(\"cgi-bin/\" ) = 0"]}]}, {"why": "the program can take input", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The input pipe of the program is ready.", "fn": null, "c": "wait", "who": "A", "bad": false, "rec": ["epoll_wait(5,  [{EPOLLOUT on fd 8}], 1024, 1000) = 1"]}, {"node": "evt", "t": "It is a program's pipe", "x": "The loop looks up which visitor this program is working for.", "fn": "cgiEvent", "c": "cgiread", "who": "A", "bad": false, "rec": []}, {"node": "cwr", "t": "Hand over the content", "x": "There is nothing to hand over, so the pipe is closed.", "fn": "cgiWrite", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: visitor A", "only a hang-up"], ["fd 9: program's output", "data to read"]], "c": "cgiwrite", "who": "A", "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 8, NULL) = 0"]}]}, {"why": "someone is at the door", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The server uses no processor time while it sleeps. The system wakes it because a browser wants to connect to port 8080.", "fn": null, "d": ["The message so far", "(nothing yet)"], "c": "wait", "who": "B", "bad": false, "rec": ["epoll_wait(5,  [{EPOLLIN on fd 3}], 1024, 1000) = 1"]}, {"node": "acc", "t": "Let the visitor in", "x": "The visitor gets a connection of their own, number 7. The loop adds it to the list of things it watches. That is all for this turn: the server does not wait for the message.", "fn": "server", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: visitor A", "only a hang-up"], ["fd 9: A's program", "data to read"], ["fd 7: visitor B", "data to read"]], "c": "accept", "who": "B", "bad": false, "rec": ["accept(3, NULL, NULL) = 7", "epoll_ctl(5, EPOLL_CTL_ADD, 7, {EPOLLIN on fd 7}) = 0"]}]}, {"why": "visitor B asks for a file", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "Visitor B has sent a message. A's program is still busy, but that does not matter here.", "fn": null, "c": "wait", "who": "B", "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 7}], 1024, 1000) = 1"]}, {"node": "cli", "t": "Read, understand, check", "x": "The same steps as for any request (choose GET to see them).", "fn": "client_", "d": ["Message of visitor B", "GET /files/notes.txt HTTP/1.1\nHost: 127.0.0.1:8080\n", "GET /files/notes.txt HTTP/1.1"], "c": "client", "who": "B", "bad": false, "rec": []}, {"node": "get", "t": "Handle GET", "x": "The file is found.", "fn": "handleGet", "c": "getfile", "who": "B", "bad": false, "rec": []}, {"node": "out4", "t": "Read the file", "x": "The file is read from disk.", "fn": null, "d": ["Reply for visitor B", "HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 80\nConnection: close\n\nThis is a plain text file.\nThe browser should show it as text, not download it.", "BODY"], "c": "readfile", "who": "B", "bad": false, "rec": ["openat(AT_FDCWD, \"www/files/notes.txt\", O_RDONLY) = 8", "read(8, \"This is a plain text file.\\nThe browser should show it as tex\"..., 4096) = 80"]}, {"node": "swi", "t": "Wait until we can send", "x": "The reply is not sent straight away. The loop is told: wake me when this browser can receive.", "fn": "set_events", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: visitor A", "only a hang-up"], ["fd 9: A's program", "data to read"], ["fd 7: visitor B", "room to write"]], "c": "towrite", "who": "B", "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 7, {EPOLLOUT on fd 7}) = 0"]}]}, {"why": "the browser can receive", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser can receive now.", "fn": null, "c": "wait", "who": "B", "bad": false, "rec": ["epoll_wait(5, [{EPOLLOUT on fd 7}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and continues where it left off: a reply is ready to go.", "fn": "client_", "c": "client", "who": "B", "bad": false, "rec": []}, {"node": "snd", "t": "Send the reply", "x": "B has the file, while A's program is still running. B did not notice anything.", "fn": "sendResponse", "d": ["The reply, leaving the server", "HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 80\nConnection: close\n\nThis is a plain text file.\nThe browser should show it as text, not download it.", "ALL"], "c": "send", "who": "B", "bad": false, "rec": ["sendto(7, \"HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\nContent-Length: 8\"..., 164, 0, NULL, 0) = 164"]}, {"node": "drp", "t": "Close the connection", "x": "Everything is sent. The connection is taken off the list and closed. The server keeps nothing about this visitor.", "fn": "drop_client", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: visitor A", "only a hang-up"], ["fd 9: A's program", "data to read"]], "c": "close", "who": "B", "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 7, NULL) = 0", "close(7) = 0"]}]}, {"why": "nobody is ready, a second has passed", "steps": [{"node": "wait", "t": "Sleep, but at most one second", "x": "Nothing happened for a second. The loop wakes up anyway, to look at the clock.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [], 1024, 1000) = 0"]}, {"node": "clk", "t": "Check the clocks", "x": "Has a program run for more than 5 seconds? Has a visitor been silent for more than 10? Not yet. This turn repeats every second.", "fn": "checkCgiTimeouts", "c": "cgitime", "who": null, "bad": false, "rec": []}]}, {"why": "five seconds are over", "steps": [{"node": "wait", "t": "Sleep, but at most one second", "x": "Again a second without anything to do.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [], 1024, 1000) = 0"]}, {"node": "clk", "t": "Time is up for A's program", "x": "It has been running for more than 5 seconds.", "fn": "checkCgiTimeouts", "c": "cgitime", "who": "A", "bad": true, "rec": []}, {"node": "cqu", "t": "Stop it and prepare a reply", "x": "The program is stopped and removed. A gets code 504: it took too long.", "fn": "cgiRespond", "d": ["Reply for visitor A", "HTTP/1.1 504 Gateway Timeout\nContent-Type: text/html\nContent-Length: 55\nConnection: close\n\n(our error page)", "FIRST"], "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: visitor A", "room to write"]], "c": "cgiend", "who": "A", "bad": true, "rec": ["kill(186070, SIGKILL) = 0", "wait4(186070,  NULL, 0, NULL) = 186070"]}]}, {"why": "the browser can receive", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser can receive now.", "fn": null, "c": "wait", "who": "A", "bad": false, "rec": ["epoll_wait(5, [{EPOLLOUT on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and continues where it left off: a reply is ready to go.", "fn": "client_", "c": "client", "who": "A", "bad": false, "rec": []}, {"node": "snd", "t": "Send the reply", "x": "A gets an answer too, instead of waiting forever.", "fn": "sendResponse", "d": ["The reply, leaving the server", "HTTP/1.1 504 Gateway Timeout\nContent-Type: text/html\nContent-Length: 55\nConnection: close\n\n(our error page)", "ALL"], "c": "send", "who": "A", "bad": true, "rec": ["sendto(6, \"HTTP/1.1 504 Gateway Timeout\\r\\nContent-Type: text/html\\r\\nConte\"..., 151, 0, NULL, 0) = 151"]}, {"node": "drp", "t": "Close the connection", "x": "Everything is sent. The connection is taken off the list and closed. The server keeps nothing about this visitor.", "fn": "drop_client", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "close", "who": "A", "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 6, NULL) = 0", "close(6) = 0"]}]}]}, {"id": "start", "label": "Start and stop", "turns": [{"why": "start: this happens once", "steps": [{"node": "cfg", "t": "Read the settings", "x": "The settings file is read and checked. A mistake is reported with its line number, and the server does not start.", "fn": "parseConfig", "d": ["The settings file (beginning)", "server {\n    listen 127.0.0.1:8080;\n    server_name localhost;\n    ...", "listen 127.0.0.1:8080;"], "w": [], "c": "config", "who": null, "bad": false, "rec": ["openat(AT_FDCWD, \"config/default.conf\", O_RDONLY) = 3"]}, {"node": "lis", "t": "Open the doors", "x": "One listening socket is opened for each address and port. If a port is already taken, the server stops with a message.", "fn": "openListeners", "c": "listen", "who": null, "bad": false, "rec": ["socket(AF_INET, SOCK_STREAM, IPPROTO_TCP) = 3", "bind(3, {sa_family=AF_INET, sin_port=htons(8080), sin_addr=inet_addr(\"127.0.0.1\")}, 16) = 0", "listen(3, 4096) = 0"]}, {"node": "epo", "t": "Set up the watch list", "x": "The system is asked for an epoll list, and the doors are the first things on it.", "fn": null, "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "epoll", "who": null, "bad": false, "rec": ["epoll_create(1) = 5", "epoll_ctl(5, EPOLL_CTL_ADD, 3, {EPOLLIN on fd 3}) = 0", "epoll_ctl(5, EPOLL_CTL_ADD, 4, {EPOLLIN on fd 4}) = 0"]}]}, {"why": "running", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The server is running. From now on everything happens in turns of this loop.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 3}], 1024, 1000) = 1"]}]}, {"why": "stop: someone presses Ctrl+C", "steps": [{"node": "wait", "t": "The loop is told to stop", "x": "Ctrl+C sets a flag. The loop sees it and does not start another turn.", "fn": "handle_sigint", "c": "stop", "who": null, "bad": false, "rec": []}, {"node": "lis", "t": "Close everything", "x": "Running programs are stopped, connections and doors are closed, and the server exits.", "fn": "closeListeners", "w": [], "c": "shutdown", "who": null, "bad": false, "rec": ["close(3) = 0", "close(4) = 0"]}]}]}, {"id": "del", "label": "DELETE", "real": {"method": "DELETE", "url": "/uploads/demo-note.txt", "setup": true}, "turns": [{"why": "someone is at the door", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The server uses no processor time while it sleeps. The system wakes it because a browser wants to connect to port 8080.", "fn": null, "d": ["The message so far", "(nothing yet)"], "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 3}], 1024, 1000) = 1"]}, {"node": "acc", "t": "Let the visitor in", "x": "The visitor gets a connection of their own, number 6. The loop adds it to the list of things it watches. That is all for this turn: the server does not wait for the message.", "fn": "server", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "data to read"]], "c": "accept", "who": null, "bad": false, "rec": ["accept(3, NULL, NULL) = 6", "epoll_ctl(5, EPOLL_CTL_ADD, 6, {EPOLLIN on fd 6}) = 0"]}]}, {"why": "the visitor's message is here", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser has sent something.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and calls the function that looks after visitors.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "rcv", "t": "Read one piece", "x": "One read, at most 4096 bytes. If the message is longer, the rest is read in later turns, so a slow sender does not hold up the others.", "fn": "readRequest", "d": ["The message so far", "DELETE /uploads/demo-note.txt HTTP/1.1\nHost: 127.0.0.1:8080\n", "ALL"], "c": "recv", "who": null, "bad": false, "rec": ["recvfrom(6, \"DELETE /uploads/demo-note.txt HTTP/1.1\\r\\nHost: 127.0.0.1:808\"..., 4096, 0, NULL, NULL) = 65"]}, {"node": "prs", "t": "Understand it", "x": "The text is taken apart and checked line by line: the action, the address, the extra notes. Nonsense is refused with code 400.", "fn": "parseRequest", "d": ["The first line says what is wanted", "DELETE /uploads/demo-note.txt HTTP/1.1\nHost: 127.0.0.1:8080\n", "DELETE /uploads/demo-note.txt HTTP/1.1"], "c": "parse", "who": null, "bad": false, "rec": []}, {"node": "srv", "t": "Which website?", "x": "One server program can host several websites. The Host line in the message picks one.", "fn": "findServer", "d": ["The Host line picks the website", "DELETE /uploads/demo-note.txt HTTP/1.1\nHost: 127.0.0.1:8080\n", "Host: 127.0.0.1:8080"], "c": "fserver", "who": null, "bad": false, "rec": []}, {"node": "loc", "t": "Which rules apply?", "x": "The address starts with /uploads, so these rules are used.", "fn": "findLocation", "d": ["The rules that apply (from the settings file)", "location /uploads {\n    root www/uploads;\n    methods GET POST DELETE;\n    autoindex on;\n    upload_store www/uploads;\n    client_max_body_size 10M;\n}", "location /uploads {"], "c": "floc", "who": null, "bad": false, "rec": []}, {"node": "mth", "t": "Is this action allowed?", "x": "DELETE is on the list here. For most addresses it is not.", "fn": "allowsMethod", "d": ["The rules that apply (from the settings file)", "location /uploads {\n    root www/uploads;\n    methods GET POST DELETE;\n    autoindex on;\n    upload_store www/uploads;\n    client_max_body_size 10M;\n}", "methods GET POST DELETE;"], "c": "rules", "who": null, "bad": false, "rec": []}, {"node": "bod", "t": "Is there content to wait for?", "x": "This message announces no content, so it is already complete.", "fn": "startBody", "c": "toobig", "who": null, "bad": false, "rec": []}, {"node": "isc", "t": "Is it a program?", "x": "Some addresses are programs to run. This one is not, so it goes on to the normal handlers.", "fn": "cgiRequest", "c": "dispatch", "who": null, "bad": false, "rec": []}, {"node": "dlt", "t": "Handle DELETE", "x": "The address becomes a place on disk. Folders are refused with 403, missing files give 404.", "fn": "handleDelete", "d": ["The address becomes a place on disk", "/uploads/demo-note.txt  ->  www/uploads/demo-note.txt", "www/uploads/demo-note.txt"], "c": "remove", "who": null, "bad": false, "rec": []}, {"node": "out4", "t": "Remove the file", "x": "The file is deleted.", "fn": null, "d": ["The reply is put together", "HTTP/1.1 204 No Content\nConnection: close", "FIRST"], "c": "remove", "who": null, "bad": false, "rec": ["unlink(\"www/uploads/demo-note.txt\") = 0"]}, {"node": "swi", "t": "Wait until we can send", "x": "The reply is not sent straight away. The loop is told: wake me when this browser can receive.", "fn": "set_events", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "room to write"]], "c": "towrite", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 6, {EPOLLOUT on fd 6}) = 0"]}]}, {"why": "the browser can receive", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser can receive now.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLOUT on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and continues where it left off: a reply is ready to go.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "snd", "t": "Send the reply", "x": "The reply goes out. If it is too large for one go, the rest follows in later turns.", "fn": "sendResponse", "d": ["The reply, leaving the server", "HTTP/1.1 204 No Content\nConnection: close", "ALL"], "c": "send", "who": null, "bad": false, "rec": ["sendto(6, \"HTTP/1.1 204 No Content\\r\\nConnection: close\\r\\n\\r\\n\", 46, 0, NULL, 0) = 46"]}, {"node": "drp", "t": "Close the connection", "x": "Everything is sent. The connection is taken off the list and closed. The server keeps nothing about this visitor.", "fn": "drop_client", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "close", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 6, NULL) = 0", "close(6) = 0"]}]}]}, {"id": "e404", "label": "404 not found", "real": {"method": "GET", "url": "/no-such-page"}, "turns": [{"why": "someone is at the door", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The server uses no processor time while it sleeps. The system wakes it because a browser wants to connect to port 8080.", "fn": null, "d": ["The message so far", "(nothing yet)"], "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 3}], 1024, 1000) = 1"]}, {"node": "acc", "t": "Let the visitor in", "x": "The visitor gets a connection of their own, number 6. The loop adds it to the list of things it watches. That is all for this turn: the server does not wait for the message.", "fn": "server", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "data to read"]], "c": "accept", "who": null, "bad": false, "rec": ["accept(3, NULL, NULL) = 6", "epoll_ctl(5, EPOLL_CTL_ADD, 6, {EPOLLIN on fd 6}) = 0"]}]}, {"why": "the visitor's message is here", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser has sent something.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and calls the function that looks after visitors.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "rcv", "t": "Read one piece", "x": "One read, at most 4096 bytes. If the message is longer, the rest is read in later turns, so a slow sender does not hold up the others.", "fn": "readRequest", "d": ["The message so far", "GET /no-such-page HTTP/1.1\nHost: 127.0.0.1:8080\n", "ALL"], "c": "recv", "who": null, "bad": false, "rec": ["recvfrom(6, \"GET /no-such-page HTTP/1.1\\r\\nHost: 127.0.0.1:8080\\r\\n\\r\\n\", 4096, 0, NULL, NULL) = 52"]}, {"node": "prs", "t": "Understand it", "x": "The text is taken apart and checked line by line: the action, the address, the extra notes. Nonsense is refused with code 400.", "fn": "parseRequest", "d": ["The first line says what is wanted", "GET /no-such-page HTTP/1.1\nHost: 127.0.0.1:8080\n", "GET /no-such-page HTTP/1.1"], "c": "parse", "who": null, "bad": false, "rec": []}, {"node": "srv", "t": "Which website?", "x": "One server program can host several websites. The Host line in the message picks one.", "fn": "findServer", "d": ["The Host line picks the website", "GET /no-such-page HTTP/1.1\nHost: 127.0.0.1:8080\n", "Host: 127.0.0.1:8080"], "c": "fserver", "who": null, "bad": false, "rec": []}, {"node": "loc", "t": "Which rules apply?", "x": "No special rules match, so the rules for / are used.", "fn": "findLocation", "d": ["The rules that apply (from the settings file)", "location / {\n    root www;\n    methods GET;\n    index index.html;\n}", "location / {"], "c": "floc", "who": null, "bad": false, "rec": []}, {"node": "mth", "t": "Is this action allowed?", "x": "GET is on the list.", "fn": "allowsMethod", "d": ["The rules that apply (from the settings file)", "location / {\n    root www;\n    methods GET;\n    index index.html;\n}", "methods GET;"], "c": "rules", "who": null, "bad": false, "rec": []}, {"node": "bod", "t": "Is there content to wait for?", "x": "This message announces no content, so it is already complete.", "fn": "startBody", "c": "toobig", "who": null, "bad": false, "rec": []}, {"node": "isc", "t": "Is it a program?", "x": "Some addresses are programs to run. This one is not, so it goes on to the normal handlers.", "fn": "cgiRequest", "c": "dispatch", "who": null, "bad": false, "rec": []}, {"node": "get", "t": "Handle GET", "x": "The address becomes www/no-such-page. There is no such file or folder.", "fn": "handleGet", "d": ["The address becomes a place on disk", "/no-such-page  ->  www/no-such-page   (does not exist)", "www/no-such-page"], "c": "getfile", "who": null, "bad": true, "rec": ["newfstatat(AT_FDCWD, \"www/no-such-page\", 0x7ffdaf3f9fb0, 0) = -1 ENOENT (No such file or directory)"]}, {"node": "out4", "t": "Fetch the error page", "x": "The settings name a page of our own for this case.", "fn": null, "d": ["The reply is put together", "HTTP/1.1 404 Not Found\nContent-Type: text/html\nContent-Length: 308\nConnection: close\n\n(our error page)", "FIRST"], "c": "errpage", "who": null, "bad": true, "rec": ["openat(AT_FDCWD, \"errors/404.html\", O_RDONLY) = 7"]}, {"node": "swi", "t": "Wait until we can send", "x": "The reply is not sent straight away. The loop is told: wake me when this browser can receive.", "fn": "set_events", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "room to write"]], "c": "towrite", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 6, {EPOLLOUT on fd 6}) = 0"]}]}, {"why": "the browser can receive", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser can receive now.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLOUT on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and continues where it left off: a reply is ready to go.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "snd", "t": "Send the reply", "x": "The reply goes out. If it is too large for one go, the rest follows in later turns.", "fn": "sendResponse", "d": ["The reply, leaving the server", "HTTP/1.1 404 Not Found\nContent-Type: text/html\nContent-Length: 308\nConnection: close\n\n(our error page)", "ALL"], "c": "send", "who": null, "bad": true, "rec": ["sendto(6, \"HTTP/1.1 404 Not Found\\r\\nContent-Type: text/html\\r\\nContent-Len\"..., 399, 0, NULL, 0) = 399"]}, {"node": "drp", "t": "Close the connection", "x": "Everything is sent. The connection is taken off the list and closed. The server keeps nothing about this visitor.", "fn": "drop_client", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "close", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 6, NULL) = 0", "close(6) = 0"]}]}]}, {"id": "e405", "label": "405 not allowed", "real": {"method": "DELETE", "url": "/about.html"}, "turns": [{"why": "someone is at the door", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The server uses no processor time while it sleeps. The system wakes it because a browser wants to connect to port 8080.", "fn": null, "d": ["The message so far", "(nothing yet)"], "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 3}], 1024, 1000) = 1"]}, {"node": "acc", "t": "Let the visitor in", "x": "The visitor gets a connection of their own, number 6. The loop adds it to the list of things it watches. That is all for this turn: the server does not wait for the message.", "fn": "server", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "data to read"]], "c": "accept", "who": null, "bad": false, "rec": ["accept(3, NULL, NULL) = 6", "epoll_ctl(5, EPOLL_CTL_ADD, 6, {EPOLLIN on fd 6}) = 0"]}]}, {"why": "the visitor's message is here", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser has sent something.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and calls the function that looks after visitors.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "rcv", "t": "Read one piece", "x": "One read, at most 4096 bytes. If the message is longer, the rest is read in later turns, so a slow sender does not hold up the others.", "fn": "readRequest", "d": ["The message so far", "DELETE /about.html HTTP/1.1\nHost: 127.0.0.1:8080\n", "ALL"], "c": "recv", "who": null, "bad": false, "rec": ["recvfrom(6, \"DELETE /about.html HTTP/1.1\\r\\nHost: 127.0.0.1:8080\\r\\n\\r\\n\", 4096, 0, NULL, NULL) = 53"]}, {"node": "prs", "t": "Understand it", "x": "The text is taken apart and checked line by line: the action, the address, the extra notes. Nonsense is refused with code 400.", "fn": "parseRequest", "d": ["The first line says what is wanted", "DELETE /about.html HTTP/1.1\nHost: 127.0.0.1:8080\n", "DELETE /about.html HTTP/1.1"], "c": "parse", "who": null, "bad": false, "rec": []}, {"node": "srv", "t": "Which website?", "x": "One server program can host several websites. The Host line in the message picks one.", "fn": "findServer", "d": ["The Host line picks the website", "DELETE /about.html HTTP/1.1\nHost: 127.0.0.1:8080\n", "Host: 127.0.0.1:8080"], "c": "fserver", "who": null, "bad": false, "rec": []}, {"node": "loc", "t": "Which rules apply?", "x": "The rules for / are used.", "fn": "findLocation", "d": ["The rules that apply (from the settings file)", "location / {\n    root www;\n    methods GET;\n    index index.html;\n}", "location / {"], "c": "floc", "who": null, "bad": false, "rec": []}, {"node": "mth", "t": "Is this action allowed?", "x": "No. Only GET is listed, and this is DELETE. The file is never touched.", "fn": "allowsMethod", "d": ["The rules that apply (from the settings file)", "location / {\n    root www;\n    methods GET;\n    index index.html;\n}", "methods GET;"], "c": "rules", "who": null, "bad": false, "rec": []}, {"node": "ref", "t": "Refuse", "x": "The normal route is skipped. The reply also says what is allowed (Allow: GET).", "fn": "buildEarlyResponse", "d": ["The reply is put together", "HTTP/1.1 405 Method Not Allowed\nAllow: GET\nContent-Type: text/html\nContent-Length: 326\nConnection: close\n\n(our error page)", "FIRST"], "c": "early", "who": null, "bad": true, "rec": ["openat(AT_FDCWD, \"errors/405.html\", O_RDONLY) = 7"]}, {"node": "swi", "t": "Wait until we can send", "x": "The reply is not sent straight away. The loop is told: wake me when this browser can receive.", "fn": "set_events", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "room to write"]], "c": "towrite", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 6, {EPOLLOUT on fd 6}) = 0"]}]}, {"why": "the browser can receive", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser can receive now.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLOUT on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and continues where it left off: a reply is ready to go.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "snd", "t": "Send the reply", "x": "The refusal is sent.", "fn": "sendResponse", "d": ["The reply, leaving the server", "HTTP/1.1 405 Method Not Allowed\nAllow: GET\nContent-Type: text/html\nContent-Length: 326\nConnection: close\n\n(our error page)", "ALL"], "c": "send", "who": null, "bad": true, "rec": ["sendto(6, \"HTTP/1.1 405 Method Not Allowed\\r\\nAllow: GET\\r\\nContent-Type: t\"..., 438, 0, NULL, 0) = 438"]}, {"node": "swi", "t": "Keep listening for a moment", "x": "The server answered before accepting the whole request, so the browser may still be sending. It listens a little longer (2 seconds at most), so that closing does not destroy the reply on its way.", "fn": "set_events", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "data to read"]], "c": "todrain", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 6, {EPOLLIN on fd 6}) = 0"]}]}, {"why": "the browser hung up", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser has closed its side.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "This visitor already has an answer, so anything that arrives now is thrown away.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "drn", "t": "Clear the leftovers", "x": "Nothing is left to read: the browser hung up.", "fn": "drainInput", "c": "drain", "who": null, "bad": false, "rec": ["recvfrom(6, \"\", 4096, 0, NULL, NULL) = 0"]}, {"node": "drp", "t": "Close the connection", "x": "The connection is taken off the list and closed.", "fn": "drop_client", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "close", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 6, NULL) = 0", "close(6) = 0"]}]}]}, {"id": "e413", "label": "413 too large", "real": {"method": "POST", "url": "/small-upload", "body": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}, "turns": [{"why": "someone is at the door", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The server uses no processor time while it sleeps. The system wakes it because a browser wants to connect to port 8080.", "fn": null, "d": ["The message so far", "(nothing yet)"], "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 3}], 1024, 1000) = 1"]}, {"node": "acc", "t": "Let the visitor in", "x": "The visitor gets a connection of their own, number 6. The loop adds it to the list of things it watches. That is all for this turn: the server does not wait for the message.", "fn": "server", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "data to read"]], "c": "accept", "who": null, "bad": false, "rec": ["accept(3, NULL, NULL) = 6", "epoll_ctl(5, EPOLL_CTL_ADD, 6, {EPOLLIN on fd 6}) = 0"]}]}, {"why": "the visitor's message is here", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser has sent something.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and calls the function that looks after visitors.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "rcv", "t": "Read one piece", "x": "One read, at most 4096 bytes. If the message is longer, the rest is read in later turns, so a slow sender does not hold up the others.", "fn": "readRequest", "d": ["The message so far", "POST /small-upload HTTP/1.1\nHost: 127.0.0.1:8080\nContent-Length: 2000\n\nxxxxxxxxxxxx... (2000 characters)", "ALL"], "c": "recv", "who": null, "bad": false, "rec": ["recvfrom(6, \"POST /small-upload HTTP/1.1\\r\\nHost: 127.0.0.1:8080\\r\\nContent-L\"..., 4096, 0, NULL, NULL) = 2075"]}, {"node": "prs", "t": "Understand it", "x": "The text is taken apart and checked line by line: the action, the address, the extra notes. Nonsense is refused with code 400.", "fn": "parseRequest", "d": ["The first line says what is wanted", "POST /small-upload HTTP/1.1\nHost: 127.0.0.1:8080\nContent-Length: 2000\n\nxxxxxxxxxxxx... (2000 characters)", "POST /small-upload HTTP/1.1"], "c": "parse", "who": null, "bad": false, "rec": []}, {"node": "srv", "t": "Which website?", "x": "One server program can host several websites. The Host line in the message picks one.", "fn": "findServer", "d": ["The Host line picks the website", "POST /small-upload HTTP/1.1\nHost: 127.0.0.1:8080\nContent-Length: 2000\n\nxxxxxxxxxxxx... (2000 characters)", "Host: 127.0.0.1:8080"], "c": "fserver", "who": null, "bad": false, "rec": []}, {"node": "loc", "t": "Which rules apply?", "x": "The address starts with /small-upload, so these rules are used.", "fn": "findLocation", "d": ["The rules that apply (from the settings file)", "location /small-upload {\n    root www/uploads;\n    methods POST;\n    upload_store www/uploads;\n    client_max_body_size 1K;\n}", "location /small-upload {"], "c": "floc", "who": null, "bad": false, "rec": []}, {"node": "mth", "t": "Is this action allowed?", "x": "POST is on the list.", "fn": "allowsMethod", "d": ["The rules that apply (from the settings file)", "location /small-upload {\n    root www/uploads;\n    methods POST;\n    upload_store www/uploads;\n    client_max_body_size 1K;\n}", "methods POST;"], "c": "rules", "who": null, "bad": false, "rec": []}, {"node": "pst", "t": "Is uploading allowed?", "x": "Yes, there is a folder for uploads.", "fn": "checkPost", "d": ["The rules that apply (from the settings file)", "location /small-upload {\n    root www/uploads;\n    methods POST;\n    upload_store www/uploads;\n    client_max_body_size 1K;\n}", "upload_store www/uploads;"], "c": "checkpost", "who": null, "bad": false, "rec": []}, {"node": "bod", "t": "Is it small enough?", "x": "No. The message announces 2000 bytes, the limit here is 1 KB (1024 bytes).", "fn": "startBody", "d": ["The rules that apply (from the settings file)", "location /small-upload {\n    root www/uploads;\n    methods POST;\n    upload_store www/uploads;\n    client_max_body_size 1K;\n}", "client_max_body_size 1K;"], "c": "toobig", "who": null, "bad": true, "rec": []}, {"node": "ref", "t": "Refuse", "x": "The normal route is skipped and nothing is stored.", "fn": "buildEarlyResponse", "d": ["The reply is put together", "HTTP/1.1 413 Content Too Large\nContent-Type: text/html\nContent-Length: 324\nConnection: close\n\n(our error page)", "FIRST"], "c": "early", "who": null, "bad": true, "rec": ["openat(AT_FDCWD, \"errors/413.html\", O_RDONLY) = 7"]}, {"node": "swi", "t": "Wait until we can send", "x": "The reply is not sent straight away. The loop is told: wake me when this browser can receive.", "fn": "set_events", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "room to write"]], "c": "towrite", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 6, {EPOLLOUT on fd 6}) = 0"]}]}, {"why": "the browser can receive", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser can receive now.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLOUT on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "The loop recognises the connection and continues where it left off: a reply is ready to go.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "snd", "t": "Send the reply", "x": "The refusal is sent.", "fn": "sendResponse", "d": ["The reply, leaving the server", "HTTP/1.1 413 Content Too Large\nContent-Type: text/html\nContent-Length: 324\nConnection: close\n\n(our error page)", "ALL"], "c": "send", "who": null, "bad": true, "rec": ["sendto(6, \"HTTP/1.1 413 Content Too Large\\r\\nContent-Type: text/html\\r\\nCon\"..., 423, 0, NULL, 0) = 423"]}, {"node": "swi", "t": "Keep listening for a moment", "x": "The server answered before accepting the whole request, so the browser may still be sending. It listens a little longer (2 seconds at most), so that closing does not destroy the reply on its way.", "fn": "set_events", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"], ["fd 6: this visitor", "data to read"]], "c": "todrain", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_MOD, 6, {EPOLLIN on fd 6}) = 0"]}]}, {"why": "the browser hung up", "steps": [{"node": "wait", "t": "Sleep until something is ready", "x": "The browser has closed its side.", "fn": null, "c": "wait", "who": null, "bad": false, "rec": ["epoll_wait(5, [{EPOLLIN on fd 6}], 1024, 1000) = 1"]}, {"node": "cli", "t": "It is a known visitor", "x": "This visitor already has an answer, so anything that arrives now is thrown away.", "fn": "client_", "c": "client", "who": null, "bad": false, "rec": []}, {"node": "drn", "t": "Clear the leftovers", "x": "Nothing is left to read: the browser hung up.", "fn": "drainInput", "c": "drain", "who": null, "bad": false, "rec": ["recvfrom(6, \"\", 4096, 0, NULL, NULL) = 0"]}, {"node": "drp", "t": "Close the connection", "x": "The connection is taken off the list and closed.", "fn": "drop_client", "w": [["fd 3: port 8080", "a new visitor"], ["fd 4: port 8081", "a new visitor"]], "c": "close", "who": null, "bad": false, "rec": ["epoll_ctl(5, EPOLL_CTL_DEL, 6, NULL) = 0", "close(6) = 0"]}]}]}];
+var CODE = {"accept": ["Accept the visitor and watch the connection (src/server.cpp, line 19)", "int client_fd = accept(listener->fd, nullptr, nullptr);\n...\nclient_event.events = EPOLLIN;\nclient_event.data.fd = client_fd;\n\nif (epoll_ctl(poll_fd, EPOLL_CTL_ADD, client_fd, &client_event))"], "recv": ["One read per event (src/request.cpp, line 5)", "char buffer[4096];\n\nssize_t received = recv(fd, buffer, sizeof(buffer), 0);\nif (received == 0)\n    return ReadResult::client_closed;\nif (received < 0)\n{\n    std::cerr << \"recv failed on fd \" << fd << \"\\n\";\n    return ReadResult::recv_failed;\n}\n\nclient.requestBuffer.append(buffer, received);\nreturn ReadResult::received;"], "parse": ["The parser continues where it stopped (src/request_parser.cpp, line 525)", "// run the stages until the request is finished or we are out of bytes\nwhile (parser.stage != ParseStage::done && parser.stage != ParseStage::failed)\n{\n    bool progressed = false;\n\n    if (parser.stage == ParseStage::request_line)\n        progressed = parseRequestLine(buffer, request, parser);\n    else if (parser.stage == ParseStage::request_header)\n        progressed = parseHeaderLine(buffer, request, parser);"], "rules": ["Pick server and location, then check (src/client.cpp, line 57)", "client.server = findServer(*client.listener, hostHeader);\nclient.location = findLocation(*client.server, client.request.gpath);\n...\nint status = 200;\nif (client.location && client.location->redirectCode != 0)\n    status = client.location->redirectCode;\nelse if (client.location && !allowsMethod(*client.location, client.request.method))\n    status = 405;\nelse if (client.request.method == \"POST\" && !isCgi(client.location, client.request.gpath))\n    status = checkPost(client.request, client.location);   // post_checks.cpp; CGI scripts take POST without upload_store"], "body": ["Wait until the whole content is there (src/request_parser.cpp, line 379)", "static bool parseBody(const std::string &buffer, Request &request, RequestParser &parser)\n{\n    if (buffer.size() - parser.offset < parser.contentLength)\n        return false;\n\n    request.body = buffer.substr(parser.offset, parser.contentLength);\n    parser.offset += parser.contentLength;\n    parser.stage = ParseStage::done;\n    return true;\n}"], "toobig": ["Refuse before reading the content (src/request_parser.cpp, line 363)", "void startBody(Request &request, RequestParser &parser)\n{\n    // the announced body is too big: refuse it before reading any of it\n    if (parser.contentLength > parser.maxBodySize)\n        fail(request, parser, 413);\n    else if (parser.chunked)\n        parser.stage = ParseStage::chunk_size;\n    else if (parser.contentLength > 0)\n        parser.stage = ParseStage::request_body;\n    else\n        parser.stage = ParseStage::done;\n}"], "dispatch": ["Choose the handler (src/client.cpp, line 142)", "if (cgiRequest(client, fd, poll_fd, clients))   // a script took over the request\n    return;\nif (client.request.method == \"POST\")\n    client.responseBuffer = handleUpload(*client.location, client.request, errorPagesFor(client));\nelse if (client.request.method == \"GET\")\n    client.responseBuffer = handleGet(client.location, client.request, errorPagesFor(client));\nelse\n    client.responseBuffer = handleDelete(client.location, client.request, errorPagesFor(client));"], "getfile": ["Folder, file, or not found (src/get_handler.cpp, line 86)", "std::string path = pathOnDisk(*location, request.gpath);\n\nif (isDirectory(path))\n    return serveDirectory(*location, request, path, pages);\nif (isRegularFile(path))\n    return serveFile(path, pages);\nreturn buildErrorResponse(404, pages);"], "store": ["Never overwrite an existing file (src/upload_storage.cpp, line 74)", "int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);\nif (fd == -1)\n{\n    if (errno == EEXIST)\n        continue;       // name taken: try the next number\n    return false;       // any other reason (no permission, disk full, ...)\n}"], "remove": ["Remove a file (src/delete_handler.cpp, line 26)", "if (isDirectory(path))\n    return buildErrorResponse(403, pages);      // only files can be deleted\nif (!isRegularFile(path))\n    return buildErrorResponse(404, pages);\n\nif (std::remove(path.c_str()) != 0)\n    return buildErrorResponse(403, pages);"], "towrite": ["From now on, wait until the browser can receive (src/client.cpp, line 158)", "if (!set_events(poll_fd, fd, EPOLLOUT))\n    drop_client(poll_fd, fd, clients);\nreturn;"], "send": ["One send per event (src/response.cpp, line 99)", "ssize_t sent = send(fd, unsentData, unsentSize, 0);\nif (sent <= 0)\n    return SendResult::failed;\n\nclient.bytesSent += sent;\n\nif (client.bytesSent == client.responseBuffer.size())\n    return SendResult::finished;\nreturn SendResult::in_progress;"], "close": ["Forget the visitor (src/client.cpp, line 23)", "void drop_client(int poll_fd, int fd, std::unordered_map<int, Client> &clients)\n{\n    auto found = clients.find(fd);\n    if (found != clients.end())\n        stopCgi(found->second.cgi, poll_fd);    // kill its script, close its pipes\n    epoll_ctl(poll_fd, EPOLL_CTL_DEL, fd, nullptr);\n    close(fd);\n    g_closedThisRound.insert(fd);\n    clients.erase(fd);\n}"], "drain": ["Read and discard (src/request.cpp, line 27)", "bool drainInput(int fd, Client &client)\n{\n    char buffer[4096];\n\n    ssize_t received = recv(fd, buffer, sizeof(buffer), 0);\n    if (received <= 0)\n        return false;\n\n    client.bytesDrained += received;\n    return client.bytesDrained < MAX_DRAIN_SIZE;"], "fork": ["Start the program and connect it (src/cgi.cpp, line 96)", "cgi.pid = fork();\nif (cgi.pid == 0)\n    cgiChild(in[0], out[1], interp, script, env);\n...\nif (dup2(in, 0) == -1 || dup2(out, 1) == -1)\n    std::exit(1);\n...\nexecve(interp.c_str(), argv, envp.data());"], "cgiread": ["One read per event (src/cgi.cpp, line 261)", "ssize_t n = read(fd, buf, sizeof(buf));\nif (n > 0)\n{\n    cgi.output.append(buf, n);\n    touch(it->second);                      // the script is still working for this client\n    return;\n}\nstd::string response = n == 0 ? cgiResponse(cgi.output) : \"\";   // EOF: build it; read error: invalid\ncgiRespond(it->second, it->first, response.empty() ? buildErrorResponse(502, errorPagesFor(it->second)) : response, poll_fd, clients);"], "cgiend": ["Stop watching, clean up, queue the reply (src/cgi.cpp, line 213)", "static void cgiRespond(Client &client, int clientFd, const std::string &response, int poll_fd, std::unordered_map<int, Client> &clients)\n{\n    stopCgi(client.cgi, poll_fd);\n    client.responseBuffer = response;\n    touch(client);\n    epoll_event ev{};\n    ev.events = EPOLLOUT;\n    ev.data.fd = clientFd;\n    if (epoll_ctl(poll_fd, EPOLL_CTL_MOD, clientFd, &ev) == -1)\n        drop_client(poll_fd, clientFd, clients);\n}"], "cgitime": ["Stop programs that run too long (src/cgi.cpp, line 272)", "void checkCgiTimeouts(int poll_fd, std::unordered_map<int, Client> &clients)\n{\n    std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();\n    std::vector<int> expired;                   // collect first: responding may erase clients\n    for (auto &entry : clients)\n        if (entry.second.cgi.pid != -1 && now - entry.second.cgi.start > CGI_TIMEOUT)\n            expired.push_back(entry.first);\n    for (int fd : expired)\n        cgiRespond(clients[fd], fd, buildErrorResponse(504, errorPagesFor(clients[fd])), poll_fd, clients);\n}"], "early": ["Answer before the content is read (src/client.cpp, line 83)", "static std::string buildEarlyResponse(const Client &client)\n{\n    int code = client.request.code;\n\n    if (client.location && code == client.location->redirectCode)\n        return buildRedirectResponse(code, client.location->redirectTarget);\n    if (code == 405 && client.location)\n        return buildMethodNotAllowedResponse(*client.location);\n    return buildErrorResponse(code, errorPagesFor(client));\n}"], "errpage": ["Our own error page, or a built-in one (src/response.cpp, line 61)", "ErrorPages::const_iterator page = pages.find(code);\nif (page != pages.end())\n    body = readFile(page->second);\nif (body.empty())\n    body = readFile(\"errors/\" + std::to_string(code) + \".html\");\nif (body.empty())\n    body = \"<html><body><h1>\" + status + \"<\/h1><\/body><\/html>\\n\";"], "wait": ["The heart of the server: sleep, then handle what is ready (src/main.cpp, line 87)", "int ready = epoll_wait(poll_fd, events, MAX_EVENTS, 1000);\n...\ng_closedThisRound.clear();\nfor (int i = 0; i < ready; i++)\n{\n    int fd = events[i].data.fd;\n    uint32_t flags = events[i].events;\n    if (g_closedThisRound.count(fd))\n...\nif (const Listener *listener = findListener(listeners, fd))\n    server(flags, listener, poll_fd, clients);\nelse if (cgiOwner(fd) != -1)            // event on a script's pipe\n    cgiEvent(fd, poll_fd, clients);\nelse\n    client_(flags, fd, poll_fd, clients);"], "client": ["Look up the visitor (src/client.cpp, line 25)", "auto found = clients.find(fd);\nif (found != clients.end())\n    stopCgi(found->second.cgi, poll_fd);    // kill its script, close its pipes\nepoll_ctl(poll_fd, EPOLL_CTL_DEL, fd, nullptr);\n...\nif (!client.draining)\n    touch(client);"], "fserver": ["Compare the Host line with every server_name (src/routing.cpp, line 36)", "const ServerConfig *findServer(const Listener &listener, const std::string &hostHeader)\n{\n    std::string host = hostName(hostHeader);\n\n    for (const ServerConfig *server : listener.servers)\n        for (const std::string &name : server->serverNames)\n            if (toLower(name) == host)\n                return server;\n    return listener.servers[0];\n}"], "floc": ["Longest path first, so the first match is the best (src/routing.cpp, line 56)", "const Location *findLocation(const ServerConfig &server, const std::string &path)\n{\n    for (const Location &location : server.locations)\n    {\n        const std::string &prefix = location.path;\n\n        if (path.compare(0, prefix.size(), prefix) != 0)\n            continue;\n        if (path.size() == prefix.size() || prefix.back() == '/' || path[prefix.size()] == '/')\n            return &location;\n    }\n    return nullptr;\n}"], "checkpost": ["Checks for uploads (src/post_checks.cpp, line 16)", "int checkPost(const Request &request, const Location *location)\n{\n    // the path is not inside any location block: there is nowhere to store the upload\n    if (location == nullptr)\n        return 403;\n\n    // uploads are switched off here\n    if (location->uploadStore.empty())\n        return 403;\n\n    // The parser has already refused every Transfer-Encoding except \"chunked\", so if\n    // the header is present, the body is chunked.\n    bool hasContentLength = request.headers.count(\"content-length\") > 0;\n    bool isChunked = request.headers.count(\"transfer-encoding\") > 0;\n    if (!hasContentLength && !isChunked)\n        return 411;\n\n    return 200;\n}"], "trycgi": ["Does the program exist? (src/cgi.cpp, line 228)", "std::string interp = cgiInterpreter(loc, script);\nif (interp.empty())\n    return false;\nint missing = access(script.c_str(), F_OK) == -1 ? 404\n            : access(script.c_str(), R_OK) == -1 ? 403 : 0;\nif (missing)\n{\n    cgiRespond(client, clientFd, buildErrorResponse(missing, errorPagesFor(client)), poll_fd, clients);\n    return true;\n}\nif (g_runningCgi >= MAX_RUNNING_CGI)"], "watch": ["Pause the visitor, watch both pipes (src/cgi.cpp, line 130)", "static bool watchCgi(CgiState &cgi, int clientFd, int poll_fd)\n{\n    epoll_event ev{};\n    ev.events = 0;                              // only HUP/ERR get through: a disconnect is noticed, nothing is read\n    ev.data.fd = clientFd;\n    return epoll_ctl(poll_fd, EPOLL_CTL_MOD, clientFd, &ev) != -1\n        && watchPipe(cgi.outFd, EPOLLIN, clientFd, poll_fd)\n        && watchPipe(cgi.inFd, EPOLLOUT, clientFd, poll_fd);\n}"], "child": ["In the copy: connect the pipes, become the program (src/cgi.cpp, line 70)", "static void cgiChild(int in, int out, const std::string &interp, const std::string &script, const std::vector<std::string> &env)\n{\n    std::vector<char *> envp;\n    for (const std::string &s : env)\n        envp.push_back(const_cast<char *>(s.c_str()));\n    envp.push_back(nullptr);\n    if (dup2(in, 0) == -1 || dup2(out, 1) == -1)\n        std::exit(1);\n    size_t slash = script.rfind('/');\n    std::string dir = slash == std::string::npos ? \".\" : script.substr(0, slash + 1);\n    std::string file = \"./\" + script.substr(slash + 1);\n    char *argv[] = { const_cast<char *>(interp.c_str()), const_cast<char *>(file.c_str()), nullptr };\n    signal(SIGPIPE, SIG_DFL);                   // the server ignores it, and that would survive execve\n    if (chdir(dir.c_str()) == -1)\n        std::exit(1);\n    execve(interp.c_str(), argv, envp.data());\n    std::exit(1);                               // only reached if the interpreter can't run\n}"], "cgiwrite": ["One write per event (src/cgi.cpp, line 162)", "static void cgiWrite(CgiState &cgi, const std::string &body, int poll_fd)\n{\n    ssize_t n = 0;\n    if (cgi.bodySent < body.size())\n        n = write(cgi.inFd, body.data() + cgi.bodySent, body.size() - cgi.bodySent);\n    if (n > 0)\n        cgi.bodySent += n;\n    if (n <= 0 || cgi.bodySent == body.size())\n        closePipe(cgi.inFd, poll_fd);           // errno must not be checked after read/write\n}"], "cgiresp": ["Check the output and add what is missing (src/cgi.cpp, line 175)", "static std::string cgiResponse(const std::string &out)\n{\n    size_t crlf = out.find(\"\\r\\n\\r\\n\"), lf = out.find(\"\\n\\n\");   // scripts use either\n    size_t end = std::min(crlf, lf);\n    if (end == std::string::npos)\n        return \"\";\n    std::string body = out.substr(end + (end == crlf ? 4 : 2));\n    std::string status = \"200 OK\", headers, line;\n...\nreturn \"HTTP/1.1 \" + status + \"\\r\\n\" + headers\n     + \"Content-Length: \" + std::to_string(body.size()) + \"\\r\\nConnection: close\\r\\n\\r\\n\" + body;"], "upload": ["Clean every name, then store (src/upload_handler.cpp, line 106)", "for (UploadedFile &file : files)\n{\n    file.fileName = safeFileName(file.fileName);\n    if (file.fileName.empty())\n        return buildErrorResponse(400, pages);\n}\n...\nif (!saveNewFile(location.uploadStore, file.fileName, file.content, savedName))"], "readfile": ["Read the whole file (src/file_utils.cpp, line 37)", "bool readWholeFile(const std::string &path, std::string &content)\n{\n    int fd = open(path.c_str(), O_RDONLY);\n    if (fd == -1)\n        return false;\n\n    // read() returns at most sizeof(buffer) bytes at a time, 0 at the end of the file\n    char buffer[4096];\n    content.clear();\n    while (true)\n    {\n        ssize_t bytesRead = read(fd, buffer, sizeof(buffer));\n        if (bytesRead == 0)\n            break;\n        if (bytesRead < 0)\n        {\n            close(fd);\n            return false;\n        }\n        content.append(buffer, bytesRead);\n    }\n    close(fd);\n    return true;\n}"], "todrain": ["Answered early: listen a little longer (src/client.cpp, line 176)", "client.draining = true;\ntouch(client);  // starts the drain deadline\nif (!set_events(poll_fd, fd, EPOLLIN))\n    drop_client(poll_fd, fd, clients);"], "config": ["Read and check, or do not start (src/main.cpp, line 33)", "if (!parseConfig(argc == 2 ? argv[1] : \"config/default.conf\", servers)\n    || !openListeners(servers, listeners))\n    return 1;"], "listen": ["Open one door (src/listeners.cpp, line 52)", "int yes = 1;\nif (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)) == -1\n    || bind(fd, result->ai_addr, result->ai_addrlen) == -1\n    || listen(fd, SOMAXCONN) == -1)\n{\n    std::cerr << \"listen on \" << where << \": \" << strerror(errno) << \"\\n\";\n    close(fd);\n    freeaddrinfo(result);\n    return -1;\n}"], "epoll": ["Create the list, add every door (src/main.cpp, line 45)", "int poll_fd = epoll_create(1);\n...\nfor (const Listener &listener : listeners)\n{\n    epoll_event event{};\n    event.events = EPOLLIN;\n    event.data.fd = listener.fd;\n    if (epoll_ctl(poll_fd, EPOLL_CTL_ADD, listener.fd, &event) == -1)"], "stop": ["The flag (src/main.cpp, line 17)", "static void handle_sigint(int)\n{\n    g_stop = 1;\n}\n...\nwhile (!g_stop)"], "shutdown": ["Close everything (src/main.cpp, line 138)", "std::cout << \"shutting down\\n\";\nfor (auto &entry : clients)\n{\n    stopCgi(entry.second.cgi, poll_fd);     // kill and reap running scripts\n    close(entry.first);\n}\nclients.clear();\ncloseListeners(listeners);\nclose(poll_fd);\nreturn exit_code;"]};
+// the map: sections from top to bottom in the order things happen; boxes: plain name, function
+var BANDS = [["Start", "once", "main, config, listeners"], ["The loop", "every turn starts here", "main.cpp, server.cpp"], ["Read", "the message", "request.cpp, parser"],
+  ["Check", "the rules", "routing.cpp, post_checks"], ["Do the job", "one of these", "the handlers"], ["Program", "only for CGI", "cgi.cpp"], ["Answer", "and say goodbye", "client.cpp, response"]];
+var NODES = {
+ cfg: [0, 0, "Read settings", "parseConfig"], lis: [0, 1, "Open the doors", "openListeners"], epo: [0, 2, "Set up watching", "epoll_create"], out0: [0, 5, "Settings file", "config/*.conf"],
+ wait: [1, 0, "Sleep / wake up", "epoll_wait"], acc: [1, 1, "New visitor", "server"], cli: [1, 2, "Known visitor", "client_"], evt: [1, 3, "Program's pipe", "cgiEvent"], clk: [1, 4, "Check clocks", "checkCgiTimeouts"], out1: [1, 5, "Browser", "connects"],
+ rcv: [2, 0, "Read one piece", "readRequest"], prs: [2, 1, "Understand it", "parseRequest"], out2: [2, 5, "Browser", "sends"],
+ srv: [3, 0, "Which website?", "findServer"], loc: [3, 1, "Which rules?", "findLocation"], mth: [3, 2, "Action allowed?", "allowsMethod"], pst: [3, 3, "Upload allowed?", "checkPost"], bod: [3, 4, "Small enough?", "startBody"],
+ isc: [4, 0, "A program?", "cgiRequest"], get: [4, 1, "Handle GET", "handleGet"], upl: [4, 2, "Handle upload", "handleUpload"], dlt: [4, 3, "Handle DELETE", "handleDelete"], ref: [4, 4, "Refuse", "buildEarlyResponse"], out4: [4, 5, "Disk", "files"],
+ sta: [5, 0, "Start it", "startCgi"], wat: [5, 1, "Watch its pipes", "watchCgi"], cwr: [5, 2, "Hand over input", "cgiWrite"], crs: [5, 3, "Build the reply", "cgiResponse"], cqu: [5, 4, "Clean up, queue", "cgiRespond"], out5: [5, 5, "CGI program", "own process"],
+ swi: [6, 0, "Wait to send", "set_events"], snd: [6, 1, "Send the reply", "sendResponse"], drn: [6, 2, "Clear leftovers", "drainInput"], drp: [6, 3, "Close", "drop_client"], out6: [6, 5, "Browser", "receives"] };
+// where a box exchanges data with the outside
+var TALK = { cfg: "out0", acc: "out1", rcv: "out2", snd: "out6", drn: "out6" };
+
+var $ = function (id) { return document.getElementById(id); }, svg = $("k-map"), calm = matchMedia("(prefers-reduced-motion: reduce)");
+var cur, steps, at = 0, timer = null, raf = 0, sent = 0, BH = 86, W = 119, H = 42;
+var bx = function (n) { var c = NODES[n][1]; return c === 5 ? 850 : 190 + c * 131; }, by = function (n) { return 6 + NODES[n][0] * BH + 25 + H / 2; };
+function el(tag, attrs, parent, text) {
+  var e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  parent.appendChild(e); return e;
+}
+function html(tag, cls, text, parent) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; }
+
+// a route never runs through a box: it uses the space between the rows, and a lane at the side
+function route(a, b) {
+  var ax = bx(a), ay = by(a), x = bx(b), y = by(b), ra = NODES[a][0], rb = NODES[b][0], half = W / 2;
+  if (ra === rb) {
+    if (Math.abs(NODES[a][1] - NODES[b][1]) === 1) return x > ax ? [[ax + half, ay], [x - half, y]] : [[ax - half, ay], [x + half, y]];
+    var g = ay - H / 2 - 9; return [[ax, ay - H / 2], [ax, g], [x, g], [x, y - H / 2]];
+  }
+  var out = ay + H / 2 + 12, into = y - H / 2 - 9;
+  if (rb === ra + 1) return [[ax, ay + H / 2], [ax, out], [x, out], [x, y - H / 2]];
+  var lane = rb > ra ? 785 : 124;
+  return [[ax, ay + H / 2], [ax, out], [lane, out], [lane, into], [x, into], [x, y - H / 2]];
+}
+var toPath = function (pts) { return "M" + pts.map(function (p) { return p.join(" "); }).join("L"); };
+
+function drawMap() {
+  svg.textContent = ""; svg.setAttribute("viewBox", "0 0 914 " + (BANDS.length * BH + 4));
+  var defs = el("defs", {}, svg), m = el("marker", { id: "kh", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse" }, defs);
+  el("path", { d: "M0 0L10 5L0 10z", fill: "#8b94a5" }, m);
+  BANDS.forEach(function (b, i) {
+    var y = 6 + i * BH;
+    el("rect", { "class": "band", "data-b": i, x: 2, y: y, width: 777, height: BH - 14, rx: 8 }, svg);
+    el("text", { "class": "bt", x: 12, y: y + 27 }, svg, (i + 1) + ". " + b[0]); el("text", { "class": "bs", x: 12, y: y + 43 }, svg, b[1]); el("text", { "class": "bs", x: 12, y: y + 58, style: "font-size:9px" }, svg, b[2]);
+  });
+  el("g", { id: "k-hints" }, svg); el("g", { id: "k-routes" }, svg);
+  var hints = $("k-hints");
+  function hint(a, b, both) { var o = { "class": "hint", d: toPath(route(a, b)), "marker-end": "url(#kh)" }; if (both) o["marker-start"] = "url(#kh)"; el("path", o, hints); }
+  [["cfg", "lis"], ["lis", "epo"], ["rcv", "prs"], ["srv", "loc"], ["loc", "mth"], ["mth", "pst"], ["pst", "bod"], ["sta", "wat"], ["crs", "cqu"]].forEach(function (h) { hint(h[0], h[1]); });
+  for (var id in NODES) (function (id) {
+    var n = NODES[id], g = el("g", { "data-n": id }, svg), x = bx(id), y = by(id), w = n[1] === 5 ? 118 : W;
+    el("rect", { "class": "b", x: x - w / 2, y: y - H / 2, width: w, height: H, rx: 6 }, g);
+    el("text", { "class": "a", x: x, y: y - 2 }, g, n[2]); el("text", { "class": "f", x: x, y: y + 13 }, g, n[3]);
+    el("g", { "class": "no" }, g);
+    g.onclick = function () { var i, hit = -1; for (i = 0; i < steps.length; i++) if (steps[i].node === id && (hit < 0 || (hit <= at && i > at))) { hit = i; if (i > at) break; } if (hit >= 0) go(hit); };
+  })(id);
+  el("circle", { "class": "dot", r: 7, id: "k-dot" }, svg);
+}
+function drawRoutes(animate) {
+  var box = $("k-routes"), dot = $("k-dot"), s = steps[at], i, first = at, path = null;
+  box.textContent = ""; cancelAnimationFrame(raf); dot.style.display = "none";
+  while (first > 0 && steps[first - 1].turn === s.turn) first--;
+  if (at === first && at > 0) first = at - 1;            // the way back to the loop
+  for (i = first + 1; i <= at; i++) if (steps[i].node !== steps[i - 1].node)
+    path = el("path", { "class": "rt" + (i === at ? " now" : ""), d: toPath(route(steps[i - 1].node, steps[i].node)) }, box);
+  if (TALK[s.node]) el("path", { "class": "rt now", d: toPath(route(s.node, TALK[s.node])), "stroke-dasharray": "2 5" }, box);
+  if (!path || at === 0 || steps[at - 1].node === s.node) return;
+  path = box.querySelectorAll(".rt")[box.children.length - 1 - (TALK[s.node] ? 1 : 0)];
+  var len = path.getTotalLength(), ms = Math.min(1300, 350 + len * 1.1), t0 = null;
+  function put(k) { var p = path.getPointAtLength(len * k); dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y); }
+  dot.style.display = "";
+  if (!animate || calm.matches) return put(1);
+  put(0);
+  raf = requestAnimationFrame(function tick(t) { if (t0 === null) t0 = t; var k = Math.min(1, (t - t0) / ms); put(k * k * (3 - 2 * k)); if (k < 1) raf = requestAnimationFrame(tick); });
+}
+function mark(pre, text, hl) {
+  pre.textContent = "";
+  if (hl === "ALL") hl = text; if (hl === "FIRST") hl = text.split("\n")[0];
+  if (hl === "BODY") hl = text.slice(text.indexOf("\n\n") + 2);
+  var i = hl ? text.indexOf(hl) : -1;
+  if (i < 0) { pre.textContent = text; return; }
+  pre.append(text.slice(0, i)); html("mark", "", hl, pre); pre.append(text.slice(i + hl.length));
+}
+function show(animate) {
+  var s = steps[at], used = {}, seen = {};
+  steps.forEach(function (q, i) { used[q.node] = 1; if (TALK[q.node]) used[TALK[q.node]] = 1; if (i <= at) { (seen[q.node] = seen[q.node] || []).push(i + 1); if (TALK[q.node]) seen[TALK[q.node]] = seen[TALK[q.node]] || []; } });
+  svg.querySelectorAll("[data-n]").forEach(function (g) {
+    var n = g.dataset.n, no = g.querySelector(".no"), v = seen[n];
+    g.setAttribute("class", "nd" + (NODES[n][1] === 5 ? " out" : "") + (n === s.node ? " now" + (s.bad ? " bad" : "") : v ? " past" : used[n] ? "" : " off"));
+    no.textContent = "";
+    if (v && v.length) { var t = v.length > 2 ? "... " + v.slice(-2).join(", ") : v.join(", "), w = t.length * 5.6 + 10, x = bx(n) + W / 2 - w + 4, y = by(n) - H / 2 - 8;
+      el("rect", { x: x, y: y, width: w, height: 15, rx: 7.5 }, no); el("text", { x: x + w / 2, y: y + 11 }, no, t); }
+  });
+  svg.querySelectorAll("[data-b]").forEach(function (b) { b.setAttribute("class", "band" + (+b.dataset.b === NODES[s.node][0] ? " on" : "")); });
+  drawRoutes(animate);
+  var list = $("k-list"), now;
+  list.querySelectorAll("button").forEach(function (b, i) { b.classList.toggle("past", i < at); if (i === at) { b.setAttribute("aria-current", "step"); now = b; } else b.removeAttribute("aria-current"); });
+  list.querySelectorAll(".k-turn").forEach(function (t, i) { t.classList.toggle("on", i === s.turn); });
+  var top = now.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+  list.scrollTo({ top: Math.max(0, top - list.clientHeight * .35), behavior: animate && !calm.matches ? "smooth" : "auto" });
+  $("k-datalabel").textContent = s.d[0]; mark($("k-data"), s.d[1], s.d[2]);
+  var hl = $("k-data").querySelector("mark"); $("k-data").scrollTop = hl ? Math.max(0, hl.offsetTop - $("k-data").offsetTop - 60) : 0;
+  var sc = document.querySelector(".k-scroll"), room = svg.getBoundingClientRect().width / 914;
+  if (sc.scrollWidth > sc.clientWidth) sc.scrollLeft = bx(s.node) * room - sc.clientWidth / 2;
+  var tb = $("k-watch"), old = at ? steps[at - 1].w.map(String) : s.w.map(String);
+  tb.textContent = "";
+  if (!s.w.length) tb.insertRow().insertCell().textContent = "nothing";
+  s.w.forEach(function (w) { var r = tb.insertRow(); r.insertCell().textContent = w[0]; r.insertCell().textContent = w[1]; if (old.indexOf(String(w)) < 0) r.className = "new"; });
+  $("k-codelabel").textContent = CODE[s.c][0]; $("k-code").textContent = CODE[s.c][1];
+  $("k-recbox").hidden = !s.rec.length; $("k-rec").textContent = s.rec.join("\n");
+  $("k-back").disabled = at === 0; $("k-next").disabled = at === steps.length - 1;
+  $("k-slide").value = at; $("k-count").textContent = "Step " + (at + 1) + " of " + steps.length;
+}
+function buildList() {
+  var list = $("k-list"), n = 0; list.textContent = ""; list.scrollTop = 0;
+  cur.turns.forEach(function (t, ti) {
+    var box = html("div", "k-turn", undefined, list);
+    html("b", "", cur.id === "start" ? t.why[0].toUpperCase() + t.why.slice(1) : "Turn " + (ti + 1) + ": " + t.why, box);
+    t.steps.forEach(function (s) {
+      var i = n++, b = html("button", s.bad ? "bad" : "", undefined, box), name;
+      html("span", "", i + 1 + ".", b); name = html("span", "", undefined, b);
+      if (s.who) html("span", "k-who", s.who, name); name.append(s.t);
+      html("code", "", s.label, b); html("span", "x", s.x, b);
+      b.onclick = function () { go(i); };
+    });
+    if (cur.id !== "start") html("div", "k-back", "Back to sleep", box);
+  });
+}
+function stop() { clearTimeout(timer); timer = null; $("k-play").textContent = "Play"; }
+function go(i) { stop(); if (i >= 0 && i < steps.length) { at = i; show(true); } }
+function tickOn() { timer = setTimeout(function () { at++; show(true); if (at < steps.length - 1) tickOn(); else stop(); }, +$("k-speed").value); }
+function play() { if (at === steps.length - 1) { at = 0; show(true); } $("k-play").textContent = "Pause"; tickOn(); }
+function choose(id, run) {
+  stop(); sent++; cur = CASES.filter(function (c) { return c.id === id; })[0]; steps = []; at = 0;
+  var d = ["The message so far", "(nothing yet)"], w = [];
+  cur.turns.forEach(function (t, ti) { t.steps.forEach(function (s) { s.turn = ti; d = s.d = s.d || d; w = s.w = s.w || w; s.label = s.fn ? s.fn : { wait: "epoll_wait", epo: "epoll_create", out4: "disk", out5: "own process" }[s.node] || ""; steps.push(s); }); });
+  $("k-cases").querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.c === id); });
+  $("k-slide").max = steps.length - 1; $("q-live").hidden = true; $("k-real").hidden = !cur.real;
+  buildList(); fit(); show(run); if (run) play();
+}
+// the list is exactly as tall as the map beside it
+function fit() { $("k-list").style.height = Math.max(330, svg.getBoundingClientRect().height - 190) + "px"; }
+CASES.forEach(function (c, i) { var b = html("button", i < 3 ? "big" : "", c.label, $("k-cases")); b.dataset.c = c.id; b.onclick = function () { choose(c.id, true); }; });
+$("k-back").onclick = function () { go(at - 1); }; $("k-next").onclick = function () { go(at + 1); };
+$("k-play").onclick = function () { timer ? stop() : play(); };
+$("k-slide").oninput = function () { stop(); at = +this.value; show(false); };
+$("k-techon").onchange = function () { $("k-tech").hidden = !this.checked; };
+document.addEventListener("keydown", function (e) { if (/INPUT|SELECT/.test(e.target.tagName)) return; if (e.key === "ArrowRight") go(at + 1); if (e.key === "ArrowLeft") go(at - 1); });
+addEventListener("resize", function () { fit(); });
+// ---- real requests
+var served = location.protocol.indexOf("http") === 0, OFF = "Not available here. Start the server and open this page through it.";
+function nameOf(text) { var m = text.match(/Stored .*\/(.+)/); return m && "/uploads/" + encodeURIComponent(m[1].trim()); }
+$("q-send").onclick = async function () {
+  var mine = ++sent, req = cur.real, out = $("q-live");
+  function say(t) { if (mine === sent) { out.hidden = false; out.textContent = t; } }
+  if (!served) return say(OFF);
+  say("Waiting for the server...");
+  try {
+    var url = req.url, note = "", plain = { "Content-Type": "text/plain" };
+    if (req.setup) {        // store a file first, so there is something to delete
+      var made = await fetch(url, { method: "POST", body: "Delete me", headers: plain });
+      url = made.status === 201 && nameOf(await made.text());
+      if (!url) throw new Error("setup");
+      note = "\n\n(A test file was stored first, so there was something to delete.)";
+    }
+    var t0 = performance.now(), r = await fetch(url, { method: req.method, body: req.body, cache: "no-store", headers: req.body ? plain : {} });
+    var text = await r.text(), ms = Math.max(1, Math.round(performance.now() - t0));
+    if (req.cleanup && r.status === 201 && nameOf(text)) {
+      var gone = await fetch(nameOf(text), { method: "DELETE" });
+      note = gone.status === 204 ? "\n\n(The test file was removed again.)" : "\n\n(The test file could not be removed.)";
+    }
+    if ((r.headers.get("Content-Type") || "").indexOf("text/html") === 0)
+      text = new DOMParser().parseFromString(text, "text/html").body.textContent.replace(/\s*\n\s*/g, "\n").trim();
+    say("Real reply after " + ms + " ms: " + r.status + " " + r.statusText + (text ? "\n\n" + text.slice(0, 400).trim() : "") + note);
+  } catch (e) { say("The request failed. Is the server running with config/default.conf?"); }
+};
+$("q-race").onclick = async function () {
+  var out = $("q-result"), button = this;
+  if (!served) { out.textContent = OFF; return; }
+  button.disabled = true; out.textContent = "Running, about 5 seconds...";
+  var start = performance.now();
+  async function timed(url, delay) {
+    await new Promise(function (f) { setTimeout(f, delay); });
+    var a = performance.now(), r = await fetch(url, { cache: "no-store" }); await r.text();
+    return { code: r.status, from: a - start, took: performance.now() - a };
+  }
+  try {
+    var res = await Promise.all([timed("/cgi-bin/loop.py", 0), timed("/files/notes.txt", 500)]);
+    var all = Math.max(res[0].from + res[0].took, res[1].from + res[1].took);
+    out.textContent = "";
+    res.forEach(function (r, i) {
+      var lane = document.createElement("div"), bar = document.createElement("div");
+      lane.className = "q-lane" + (i ? "" : " slow");
+      lane.append((i ? "Ordinary file" : "Endless program") + ": reply " + r.code + " after " + (r.took < 1000 ? Math.max(1, Math.round(r.took)) + " ms" : (r.took / 1000).toFixed(1) + " s"), bar);
+      bar.style.marginLeft = 99 * r.from / all + "%"; bar.style.width = 99 * r.took / all + "%"; out.appendChild(lane);
+    });
+  } catch (e) { out.textContent = "The test failed. Is the server running with config/default.conf?"; }
+  button.disabled = false;
+};
+
+drawMap(); choose("get", false);
+})();
+</script>
+</main>
+
+</body>
+</html>
